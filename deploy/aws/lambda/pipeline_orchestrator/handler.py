@@ -11,6 +11,8 @@ import logging
 from typing import Any
 
 from _actions import _rehydrate
+from _artifacts import publish_and_bound
+from _budget import run_sync_unit
 from _dispatch import dispatch_tool
 from _failure import handle_failure, handle_reservation_error
 from _job_state import _publish
@@ -128,14 +130,19 @@ def handler(event: dict, context: DurableContext) -> dict:
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": tr.result})
 
         if reservation_mode == "required" and not reservation_done and user_id:
-            context.step(
-                (lambda _, uid=user_id, jid=job_id: _release_reservation(uid, jid, "claimed")),
-                name="release_unused_reservation",
+            run_sync_unit(
+                context,
+                "release_unused_reservation",
+                lambda uid=user_id, jid=job_id: _release_reservation(uid, jid, "claimed"),
             )
 
-        result = _compute_final_result(session)
-        context.step(lambda _: _publish(job_id, result), name="publish_results")
-        return result
+        meta = _compute_final_result(session)
+        published: dict[str, Any] = run_sync_unit(
+            context,
+            "publish_results",
+            lambda: publish_and_bound(job_id, user_id, session, meta, _publish),
+        )
+        return published
 
     except ReservationStateError as rse:
         handle_reservation_error(

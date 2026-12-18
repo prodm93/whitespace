@@ -114,9 +114,15 @@
 - name: new-profile-documents-never-use-an-older-profile
   tier: high
   protects: New profile documents are analysed with an older stored or held profile, with no sign of it.
+- name: saas-gap-analysis-finishes-past-one-invocation
+  tier: high
+  protects: A SaaS gap analysis that needs more than one invocation gives the user no result.
 - name: no-saas-step-runs-into-the-end-of-its-invocation
   tier: high
   protects: A SaaS step starts work with less time left than it needs, runs into the end of its invocation and is run again without end.
+- name: a-repeated-step-after-its-write-gives-the-same-result
+  tier: high
+  protects: A step run again after its write works on changed input, and the run gives a wrong pool.
 - name: a-wait-that-ends-at-once-starts-no-short-work
   tier: high
   protects: A handover wait that ends at once lets a step start work with too little time left.
@@ -130,6 +136,9 @@
 - name: large-history-same-result-in-slices
   tier: medium
   protects: A large history embedded and filtered over several invocations gives another pool than one run in one go, or embeds a text twice.
+- name: profile-documents-reach-the-saas-build
+  tier: medium
+  protects: In SaaS the profile documents are left out of the graph build.
 - name: repeated-save-stores-once
   tier: medium
   protects: A repeated save leaves more than one run, or more than one row for a rejection or a finding, or two different ones overwrite each other.

@@ -10,6 +10,7 @@ from _actions import (
     _ideation_action,
     _query_action,
 )
+from _artifacts import bounded_summary
 from _gap_step import _handle_gap_analysis
 from _loop import _compute_status
 from _reservation_state import ReservationMode
@@ -109,12 +110,16 @@ def _handle_gap(
     reservation_mode: ReservationMode | None,
     gap_analysis_ran: bool,
 ) -> ToolResult:
-    if gap_analysis_ran:
-        n = session.get("needs", [])
+    if session.get("selection_only"):
         return ToolResult(
-            result=(
-                f"Gap analysis already ran this job. "
-                f"{len(n)} gaps: {'; '.join(x['title'] for x in n)}"
+            result="Cannot run gap analysis on a selection-only request. Call run_ideation."
+        )
+    if gap_analysis_ran:
+        titles = session.get("need_titles") or [x["title"] for x in session.get("needs", [])]
+        count = int(session.get("needs_count", len(titles)))
+        return ToolResult(
+            result=bounded_summary(
+                f"Gap analysis already ran this job. {count} gaps: {'; '.join(titles)}"
             ),
         )
     gap_result = _handle_gap_analysis(

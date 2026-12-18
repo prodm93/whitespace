@@ -59,16 +59,15 @@ class FakePipeline:
         self.needs = needs or [_need("Gap A")]
         self.proposals = proposals or [_proposal("Idea X")]
         self.gap_stages = FakeGapStages()
-        self.analyse_calls = 0
         self.ideate_calls = 0
         self.router = FakeRouter([])
 
     async def extract_profile(self, _paths: list[str]) -> ProfessionalProfile:
         return _profile()
 
-    async def analyse_gaps(self, *_a: Any, **_kw: Any) -> list[UnmetNeed]:
-        self.analyse_calls += 1
-        return self.needs
+    @property
+    def analyse_calls(self) -> int:
+        return self.gap_stages.finished
 
     async def ideate(self, *_a: Any, **_kw: Any) -> list[IdeationProposal]:
         self.ideate_calls += 1

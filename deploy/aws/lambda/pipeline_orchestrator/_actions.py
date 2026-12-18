@@ -54,42 +54,6 @@ async def _extract_profile_action(session_snap: dict[str, Any]) -> dict[str, Any
     }
 
 
-async def _gap_analysis_action(
-    job_id: str,
-    session_snap: dict[str, Any],
-    fresh_start: bool,
-) -> dict[str, Any]:
-    profile_dict = session_snap.get("profile")
-    if profile_dict is None:
-        msg = "Cannot run: no profile. Call extract_profile first."
-        return {"summary": msg, "session_updates": {"blocked_reason": msg}}
-    domain = session_snap.get("domain", "")
-    if not domain:
-        msg = "Cannot run: no domain. Call stage(domain=...) first."
-        return {"summary": msg, "session_updates": {"blocked_reason": msg}}
-    from whitespace.schemas.profile import ProfessionalProfile
-
-    local_docs = await localise_paths(session_snap.get("doc_paths", []), current_owner())
-    pipeline = get_pipeline()
-    needs = await pipeline.analyse_gaps(
-        ProfessionalProfile.model_validate(profile_dict),
-        domain,
-        local_docs,
-        keep_findings=bool(session_snap.get("keep_findings", False)),
-        run_id=job_id,
-        fresh_start=fresh_start,
-    )
-    titles = "; ".join(n.title for n in needs)
-    return {
-        "summary": f"Gap analysis complete. {len(needs)} gaps found: {titles}",
-        "session_updates": {
-            "needs": [n.model_dump() for n in needs],
-            "gap_run_id": job_id,
-            "blocked_reason": None,
-        },
-    }
-
-
 async def _ideation_action(
     job_id: str,
     session_snap: dict[str, Any],

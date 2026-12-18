@@ -23,13 +23,14 @@ from _saas_helpers import (
 @pytest.fixture(autouse=True)
 def patch_actions(monkeypatch: Any, request: Any) -> FakePipeline:
     import _actions
+    import _gap_actions
     import _reservation_ops
 
     fake = FakePipeline()
     install_runtime(monkeypatch, fake, FakeStore(), request)
-    monkeypatch.setattr(
-        _actions, "localise_paths", AsyncMock(side_effect=lambda paths, _owner: paths)
-    )
+    local = AsyncMock(side_effect=lambda paths, _owner, **_kw: paths)
+    monkeypatch.setattr(_actions, "localise_paths", local)
+    monkeypatch.setattr(_gap_actions, "localise_paths", local)
     monkeypatch.setattr(_reservation_ops, "_USAGE_TABLE", "usage-t")
     return fake
 

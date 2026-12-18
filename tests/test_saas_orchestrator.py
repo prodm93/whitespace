@@ -28,13 +28,14 @@ from whitespace.store.base import GapRun
 @pytest.fixture(autouse=True)
 def patch_actions(monkeypatch: Any, request: Any) -> FakePipeline:
     import _actions
+    import _gap_actions
     import _reservation_ops
 
     fake = FakePipeline()
     install_runtime(monkeypatch, fake, FakeStore(), request)
-    monkeypatch.setattr(
-        _actions, "localise_paths", AsyncMock(side_effect=lambda paths, _owner: paths)
-    )
+    local = AsyncMock(side_effect=lambda paths, _owner, **_kw: paths)
+    monkeypatch.setattr(_actions, "localise_paths", local)
+    monkeypatch.setattr(_gap_actions, "localise_paths", local)
     monkeypatch.setattr(_reservation_ops, "_USAGE_TABLE", "usage-t")
     return fake
 
@@ -182,4 +183,4 @@ def test_a_second_gap_request_in_one_job_does_not_run_it_again(
     )
 
     assert pipeline.analyse_calls == 1
-    assert ctx.step_calls.count("gap_analysis") == 1
+    assert ctx.step_calls.count("gap_finish") == 1

@@ -31,19 +31,19 @@ class _RecordingPipeline(FakePipeline):
     def __init__(self) -> None:
         super().__init__()
         self.extract_calls = 0
-        self.analysed_profiles: list[ProfessionalProfile] = []
 
     async def extract_profile(self, _paths: list[str]) -> ProfessionalProfile:
         self.extract_calls += 1
         return _profile()
 
-    async def analyse_gaps(self, profile: ProfessionalProfile, *_a: Any, **_kw: Any) -> Any:
-        self.analysed_profiles.append(profile)
-        return await super().analyse_gaps()
+    @property
+    def analysed_profiles(self) -> list[ProfessionalProfile]:
+        return list(self.gap_stages.profiles)
 
 
 def _run(monkeypatch: Any, request: Any, steps: list[dict[str, Any]], **event: Any) -> Any:
     import _actions
+    import _gap_actions
     import handler
 
     pipeline = _RecordingPipeline()
@@ -56,9 +56,9 @@ def _run(monkeypatch: Any, request: Any, steps: list[dict[str, Any]], **event: A
         profile=event.pop("stored", _STORED),
     )
     install_runtime(monkeypatch, pipeline, FakeStore(gap_run=prior), request)
-    monkeypatch.setattr(
-        _actions, "localise_paths", AsyncMock(side_effect=lambda paths, _owner: paths)
-    )
+    local = AsyncMock(side_effect=lambda paths, _owner, **_kw: paths)
+    monkeypatch.setattr(_actions, "localise_paths", local)
+    monkeypatch.setattr(_gap_actions, "localise_paths", local)
     monkeypatch.setitem(sys.modules, "boto3", MagicMock())
     monkeypatch.setattr(handler, "_validate_and_start", lambda _jid, _uid: "not_required")
     result = handler.handler(_evt("j2", "Go on", user_id="u1", **event), FakeDurableContext())

@@ -106,54 +106,63 @@ async def test_ideation_valid_sidecar_calls_pipeline(
     assert r["session_updates"].get("proposals")
 
 
-# --- _gap_analysis_action ---
+@pytest.fixture()
+def gap_downloads(monkeypatch: Any) -> AsyncMock:
+    import _gap_actions
+
+    fake = AsyncMock(
+        side_effect=lambda paths, _owner, **_kw: [f"/tmp/{p.rsplit('/', 1)[1]}" for p in paths]
+    )
+    monkeypatch.setattr(_gap_actions, "localise_paths", fake)
+    return fake
 
 
 @pytest.mark.protects("missing-input-blocks-with-reason")
-async def test_gap_analysis_no_profile_sets_blocked() -> None:
-    from _actions import _gap_analysis_action
+async def test_gap_prepare_with_no_profile_blocks_with_todays_text(
+    gap_downloads: AsyncMock,
+) -> None:
+    from _budget import Deadline
+    from _gap_actions import _gap_prepare_action
 
-    r = await _gap_analysis_action(
-        "j1",
-        {"profile": None, "domain": "AI", "doc_paths": [], "keep_findings": False},
-        False,
-    )
-    assert r["session_updates"].get("blocked_reason") is not None
+    r = await _gap_prepare_action("j1", {"profile": None, "domain": "AI"}, False, Deadline(60))
+
+    assert r == {"blocked": "Cannot run: no profile. Call extract_profile first."}
+    gap_downloads.assert_not_awaited()
 
 
 @pytest.mark.protects("missing-input-blocks-with-reason")
-async def test_gap_analysis_no_domain_sets_blocked() -> None:
-    from _actions import _gap_analysis_action
+async def test_gap_prepare_with_no_domain_blocks_with_todays_text(gap_downloads: AsyncMock) -> None:
+    from _budget import Deadline
+    from _gap_actions import _gap_prepare_action
 
-    r = await _gap_analysis_action(
-        "j1",
-        {
-            "profile": _profile().model_dump(),
-            "domain": "",
-            "doc_paths": [],
-            "keep_findings": False,
-        },
-        False,
+    session = {"profile": _profile().model_dump(), "domain": ""}
+    r = await _gap_prepare_action("j1", session, False, Deadline(60))
+
+    assert r == {"blocked": "Cannot run: no domain. Call stage(domain=...) first."}
+    gap_downloads.assert_not_awaited()
+
+
+async def test_gap_prepare_gets_the_profile_files_then_the_domain_files_once_each(
+    pipeline: FakePipeline, gap_downloads: AsyncMock
+) -> None:
+    from _budget import Deadline
+    from _gap_actions import _gap_prepare_action
+
+    session = {
+        "profile": _profile().model_dump(),
+        "domain": "AI",
+        "profile_paths": ["uploads/u1/cv.pdf", "uploads/u1/notes.txt"],
+        "doc_paths": ["uploads/u1/paper.pdf", "uploads/u1/cv.pdf"],
+    }
+    r = await _gap_prepare_action("j1", session, False, Deadline(60))
+
+    keys = ["uploads/u1/cv.pdf", "uploads/u1/notes.txt", "uploads/u1/paper.pdf"]
+    gap_downloads.assert_awaited_once_with(keys, "u1", manifest={})
+    assert pipeline.gap_stages.calls[0] == (
+        "prepare",
+        ["/tmp/cv.pdf", "/tmp/notes.txt", "/tmp/paper.pdf"],
     )
-    assert r["session_updates"].get("blocked_reason") is not None
-
-
-async def test_gap_analysis_success(pipeline: FakePipeline) -> None:
-    from _actions import _gap_analysis_action
-
-    r = await _gap_analysis_action(
-        "j1",
-        {
-            "profile": _profile().model_dump(),
-            "domain": "AI",
-            "doc_paths": [],
-            "keep_findings": False,
-        },
-        False,
-    )
-    assert pipeline.analyse_calls == 1
-    assert r["session_updates"].get("needs")
-    assert r["session_updates"].get("blocked_reason") is None
+    assert r == {"blocked": None}
 
 
 async def test_extract_profile_downloads_as_the_tenant_of_the_open_run() -> None:
@@ -163,21 +172,3 @@ async def test_extract_profile_downloads_as_the_tenant_of_the_open_run() -> None
     await _extract_profile_action({"profile_paths": ["uploads/u1/cv.pdf"]})
 
     _actions.localise_paths.assert_awaited_once_with(["uploads/u1/cv.pdf"], "u1")  # type: ignore[attr-defined]
-
-
-async def test_gap_analysis_downloads_as_the_tenant_of_the_open_run() -> None:
-    import _actions
-    from _actions import _gap_analysis_action
-
-    await _gap_analysis_action(
-        "j1",
-        {
-            "profile": _profile().model_dump(),
-            "domain": "AI",
-            "doc_paths": ["uploads/u1/paper.pdf"],
-            "keep_findings": False,
-        },
-        False,
-    )
-
-    _actions.localise_paths.assert_awaited_once_with(["uploads/u1/paper.pdf"], "u1")  # type: ignore[attr-defined]
