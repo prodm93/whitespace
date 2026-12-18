@@ -16,7 +16,7 @@ from whitespace.store.base import GapRun, IdeaRun
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS gap_runs (
     run_id TEXT PRIMARY KEY, timestamp TEXT NOT NULL, needs_json TEXT NOT NULL,
-    domain TEXT, profile_json TEXT
+    domain TEXT, profile_json TEXT, keep_findings INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS idea_runs (
@@ -53,15 +53,18 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("raw_findings", "domain", "domain TEXT"),
     ("discards", "domain", "domain TEXT"),
     ("gap_runs", "profile_json", "profile_json TEXT"),
+    ("gap_runs", "keep_findings", "keep_findings INTEGER NOT NULL DEFAULT 0"),
 )
 
 
 async def ensure_added_columns(db: aiosqlite.Connection) -> None:
-    """Add the columns that tables made before them lack: the domains and the run's profile."""
+    """Upgrade existing tables without replacing saved runs."""
+    # Serialize schema inspection and ALTER TABLE across first-use connections.
+    await db.execute("BEGIN IMMEDIATE")
     for table, column, column_def in _ADDED_COLUMNS:
         cursor = await db.execute(f"PRAGMA table_info({table})")
         existing = {row[1] for row in await cursor.fetchall()}
-        if column not in existing:
+        if existing and column not in existing:
             await db.execute(f"ALTER TABLE {table} ADD COLUMN {column_def}")
     await db.commit()
 
@@ -80,6 +83,7 @@ def row_to_gap_run(row: aiosqlite.Row) -> GapRun:
         run_id=row["run_id"],
         timestamp=datetime.fromisoformat(row["timestamp"]).replace(tzinfo=UTC),
         needs=needs,
+        keep_findings=row["keep_findings"] == 1,
         domain=row["domain"],
         profile=ProfessionalProfile.model_validate_json(profile_json) if profile_json else None,
     )

@@ -45,8 +45,16 @@ class SqliteSessionStore(SqliteResearchRowsMixin, SqliteQuestionStoreMixin, Sess
         async with aiosqlite.connect(self._db_path) as db:
             await db.execute(
                 "INSERT OR REPLACE INTO gap_runs"
-                " (run_id, timestamp, needs_json, domain, profile_json) VALUES (?, ?, ?, ?, ?)",
-                (run.run_id, run.timestamp.isoformat(), needs_json, domain, profile_json),
+                " (run_id, timestamp, needs_json, domain, profile_json, keep_findings)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (
+                    run.run_id,
+                    run.timestamp.isoformat(),
+                    needs_json,
+                    domain,
+                    profile_json,
+                    run.keep_findings,
+                ),
             )
             await db.commit()
 

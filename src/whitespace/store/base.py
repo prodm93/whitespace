@@ -16,6 +16,7 @@ from whitespace.schemas.research import RawFinding
 class GapRun(BaseModel):
     run_id: str = Field(..., description="Unique identifier for this gap analysis run")
     timestamp: datetime = Field(..., description="When the run completed")
+    keep_findings: bool = False
     needs: list[UnmetNeed] = Field(default_factory=list)
     domain: str | None = Field(default=None, description="Normalised domain string for this run")
     profile: ProfessionalProfile | None = Field(

@@ -51,6 +51,15 @@ def _refuse_aws_call(*_args: Any, **_kwargs: Any) -> Any:
 
 
 @pytest.fixture(autouse=True)
+def _isolate_byok_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reset the singleton in place so previously imported references stay valid."""
+    from whitespace.api.state import AppState, app_state
+
+    for name, value in vars(AppState()).items():
+        monkeypatch.setattr(app_state, name, value)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_services(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in _REMOVED_VARIABLES:
         monkeypatch.delenv(name, raising=False)
