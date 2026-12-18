@@ -22,9 +22,12 @@ def test_rehydrate_gives_the_empty_shape_when_the_run_store_has_no_gap_run(runti
     runtime.run(runtime.open_run("u1"))
 
     assert runtime.run(_actions._rehydrate({})) == {
-        "profile": None,
+        "has_profile": False,
+        "profile_ref": None,
         "domain": "",
-        "needs": [],
+        "need_titles": [],
+        "needs_count": 0,
+        "needs_ref": None,
         "gap_run_id": "",
     }
 
@@ -63,6 +66,6 @@ def test_an_unreachable_graph_fails_the_job_with_the_unreachable_text_before_any
 
     set_status.assert_called_once_with("j1", "failed", error=UNREACHABLE)
     cleanup.assert_called_once_with("u1", "j1")
-    assert "rehydrate_session" not in ctx.step_calls
-    assert "gap_analysis" not in ctx.step_calls
+    assert ctx._journal["rehydrate_session"]["terminal_error"]["type"] == "GraphUnavailableError"
+    assert "gap_prepare" not in ctx.step_calls
     assert not [name for name in ctx.step_calls if name.startswith("decide-")]

@@ -9,11 +9,13 @@ handler body.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import _stage_state
 from _artifacts import (
     bounded_summary,
+    bounded_title_previews,
     load_artifact,
     save_artifact,
     truncate_utf8,
@@ -26,25 +28,47 @@ from _uploads import localise_paths
 from whitespace.agents._selection import SelectionRefusal, choose_needs, requested_titles
 
 
-async def _rehydrate(payload: dict[str, Any]) -> dict[str, Any]:
-    """Return the latest persisted gap run for request-2 session priming.
-
-    The run's stored profile is returned, except when the request stages new profile
-    documents: then the profile is ``None`` and the new documents are extracted.
-    """
+async def _rehydrate(payload: dict[str, Any], job_id: str = "") -> dict[str, Any]:
+    """Return bounded metadata and artifact refs for the latest persisted gap run."""
     gap_run = await get_store().get_latest_gap_run()
     if gap_run is None:
-        return {"profile": None, "domain": "", "needs": [], "gap_run_id": ""}
+        return {
+            "has_profile": False,
+            "profile_ref": None,
+            "domain": "",
+            "need_titles": [],
+            "needs_count": 0,
+            "needs_ref": None,
+            "gap_run_id": "",
+        }
+    if payload.get("gap_run_id") and payload["gap_run_id"] != gap_run.run_id:
+        return {"gap_run_id": gap_run.run_id}
     stored = gap_run.profile
     if stored is None or payload.get("profile_paths"):
-        profile = None
+        profile_ref = None
     else:
-        profile = stored.model_dump(mode="json")
+        profile_ref = await save_artifact(
+            job_id, "rehydrated-profile", stored.model_dump(mode="json")
+        )
+    domain = gap_run.domain or ""
+    domain_ref = None
+    if len(json.dumps(domain, ensure_ascii=True)) > 8192:
+        domain_ref = await save_artifact(job_id, "rehydrated-domain", domain)
+        domain = ""
+    needs_dicts = [n.model_dump(mode="json") for n in gap_run.needs]
+    needs_ref = (
+        await save_artifact(job_id, "rehydrated-needs", needs_dicts) if needs_dicts else None
+    )
     return {
-        "profile": profile,
-        "domain": gap_run.domain or "",
-        "needs": [n.model_dump() for n in gap_run.needs],
+        "has_profile": profile_ref is not None,
+        "profile_ref": profile_ref,
+        "domain": domain,
+        "domain_ref": domain_ref,
+        "need_titles": bounded_title_previews([n.title for n in gap_run.needs]),
+        "needs_count": len(needs_dicts),
+        "needs_ref": needs_ref,
         "gap_run_id": gap_run.run_id,
+        "keep_findings": gap_run.keep_findings,
     }
 
 

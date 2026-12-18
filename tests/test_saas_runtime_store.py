@@ -69,5 +69,13 @@ def test_rehydrate_never_reads_the_gap_run_of_another_tenant(
     runtime.run(runtime.open_run("user_a"))
     for_a = runtime.run(_actions._rehydrate({}))
 
-    assert for_b == {"profile": None, "domain": "", "needs": [], "gap_run_id": ""}
+    assert for_b == {
+        "has_profile": False,
+        "profile_ref": None,
+        "domain": "",
+        "need_titles": [],
+        "needs_count": 0,
+        "needs_ref": None,
+        "gap_run_id": "",
+    }
     assert for_a["gap_run_id"] == "gap-a"

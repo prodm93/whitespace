@@ -12,12 +12,12 @@ from typing import Any
 
 from _actions import _rehydrate
 from _artifacts import publish_and_bound
-from _budget import SLICE_FLOOR_SECONDS, run_sync_unit, run_unit
+from _budget import OPEN_FLOOR_SECONDS, SLICE_FLOOR_SECONDS, run_sync_unit, run_unit
 from _decisions import _decide
 from _dispatch import dispatch_tool
 from _failure import handle_failure, handle_reservation_error
 from _job_state import _publish
-from _loop import _compute_final_result
+from _loop import _compute_final_result, build_initial_session
 from _reservation_ops import _release_reservation, _validate_usage_config
 from _reservation_state import (
     _USER_FACING_ERROR,
@@ -25,7 +25,7 @@ from _reservation_state import (
     ReservationStateError,
     _validate_and_start,
 )
-from _runtime import finish_run, open_run, run
+from _runtime import finish_run, open_run, prepare_run
 from _uploads import UploadPathError, check_upload_sizes, owned_keys, upload_keys
 from aws_durable_execution_sdk_python import DurableContext, durable_execution
 
@@ -85,25 +85,17 @@ def handler(event: dict, context: DurableContext) -> dict:
             if isinstance(checked, dict):
                 upload_manifest = dict(checked.get("objects", {}))
 
-        run(open_run(user_id))
-        prior: dict[str, Any] = context.step(
-            lambda _: run(_rehydrate(payload)),
-            name="rehydrate_session",
+        prepare_run(user_id, opener=open_run)
+        prior: dict[str, Any] = run_unit(
+            context,
+            "rehydrate_session",
+            lambda _d: _rehydrate(payload, job_id=job_id),
+            floor=OPEN_FLOOR_SECONDS,
         )
 
-        session: dict[str, Any] = {
-            "profile": prior.get("profile"),
-            "profile_paths": list(payload.get("profile_paths", [])),
-            "domain": prior.get("domain", "") or payload.get("domain", ""),
-            "doc_paths": list(payload.get("doc_paths", [])),
-            "upload_manifest": upload_manifest,
-            "keep_findings": bool(payload.get("keep_findings", False)),
-            "needs": list(prior.get("needs", [])),
-            "gap_run_id": prior.get("gap_run_id", ""),
-            "user_selected_titles": user_selected_titles,
-            "proposals": [],
-            "blocked_reason": None,
-        }
+        session = build_initial_session(
+            payload, prior, upload_manifest, user_selected_titles, fresh_start
+        )
         gap_analysis_ran = False
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": _SYSTEM_PROMPT},

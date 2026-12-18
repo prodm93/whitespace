@@ -117,7 +117,7 @@ def test_crash_writes_failed_status(monkeypatch: Any) -> None:
     monkeypatch.setitem(sys.modules, "boto3", fb)
     monkeypatch.setattr(handler, "_validate_and_start", lambda _jid, _uid: "not_required")
 
-    async def _crash(_p: Any) -> Any:
+    async def _crash(*_args: Any, **_kwargs: Any) -> Any:
         raise RuntimeError("boom")
 
     monkeypatch.setattr(handler, "_rehydrate", _crash)
