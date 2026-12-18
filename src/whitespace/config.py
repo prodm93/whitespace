@@ -39,7 +39,7 @@ class Config(BaseSettings):
     # Placeholder models for low-cost testing. The final allocation is not decided.
     graphiti_bedrock_model: str = "amazon.nova-micro-v1:0"
     graphiti_bedrock_small_model: str = "amazon.nova-micro-v1:0"
-    graphiti_embedding_model: str = "amazon.titan-embed-text-v2:0"
+    graphiti_embedding_model: str = "cohere.embed-english-v3"
     graphiti_rerank_model: str = "cohere.rerank-v3-5:0"
     graphiti_bedrock_max_tokens: int = 8192
 
