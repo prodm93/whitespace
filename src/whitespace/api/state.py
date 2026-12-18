@@ -34,6 +34,12 @@ class AppState:
         self._doc_paths: list[str] = []
         self._keep_findings: bool = False
         self._profile_paths: list[str] = []
+        self.profile_generation = 0
+        self.consumed_run_id: str | None = None
+        self.ingest_job_id: str | None = None
+        self._ingest_generation: int = 0
+        self._consumed_generation: int = 0
+        self._paused_ingest_generation: int | None = None
         self._lock = asyncio.Lock()
         self._cond = asyncio.Condition(self._lock)
         self._users = 0
@@ -129,7 +135,10 @@ class AppState:
         return self._profile
 
     def set_profile_paths(self, paths: list[str]) -> None:
+        self.profile_generation += 1
         self._profile_paths = list(paths)
+        if paths:
+            self._ingest_generation += 1
 
     def get_profile_paths(self) -> list[str]:
         return list(self._profile_paths)
@@ -144,9 +153,45 @@ class AppState:
         self._domain = domain
         self._doc_paths = doc_paths
         self._keep_findings = keep_findings
+        self._ingest_generation += 1
 
     def get_pending_ingest(self) -> tuple[str, list[str], bool]:
         return self._domain, self._doc_paths, self._keep_findings
+
+    def stage_if_current(
+        self,
+        domain: str,
+        doc_paths: list[str],
+        keep_findings: bool,
+        expected_generation: int,
+    ) -> int | None:
+        """Write staged inputs through only while ``expected_generation`` is still current."""
+        if expected_generation != self._ingest_generation:
+            return None
+        self.set_pending_ingest(domain, doc_paths, keep_findings)
+        return self._ingest_generation
+
+    def ingest_generation(self) -> int:
+        return self._ingest_generation
+
+    def record_paused_ingest(self, generation: int | None) -> None:
+        self._paused_ingest_generation = generation
+
+    def mark_paused_ingest_consumed(self, run_id: str | None = None) -> None:
+        paused = self._paused_ingest_generation
+        self._paused_ingest_generation = None
+        if paused is not None:
+            self.mark_ingest_consumed(paused, run_id)
+
+    def mark_ingest_consumed(
+        self, generation: int | None = None, run_id: str | None = None
+    ) -> None:
+        if generation is None or generation == self._ingest_generation:
+            self.consumed_run_id = run_id
+            self._consumed_generation = self._ingest_generation
+
+    def is_ingest_consumed(self) -> bool:
+        return self._ingest_generation > 0 and self._consumed_generation == self._ingest_generation
 
 
 class ProfileNotReady(RuntimeError):

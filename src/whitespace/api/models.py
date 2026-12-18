@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from whitespace.domain import JobStatus
 
@@ -15,6 +15,9 @@ class OrchestrateRequest(BaseModel):
         default_factory=list,
         description="Gap titles the user checked; present only when ideation is requested",
     )
+    gap_run_id: str | None = Field(default=None, min_length=1)
+    ingest_job_id: str | None = Field(default=None, min_length=1)
+    keep_findings: StrictBool = False
     fresh_start: bool = Field(default=False, description="Bypass cross-run memory for this job")
     question_answers: list[QuestionAnswerIn] | None = Field(
         default=None, description="The user's answers to a paused run; None means no submission"
