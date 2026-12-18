@@ -22,6 +22,7 @@ COPY src/ src/
 COPY model_registry.yaml .
 COPY deploy/aws/lambda/pipeline_orchestrator/handler.py \
      deploy/aws/lambda/pipeline_orchestrator/_actions.py \
+     deploy/aws/lambda/pipeline_orchestrator/_artifacts.py \
      deploy/aws/lambda/pipeline_orchestrator/_job_state.py \
      deploy/aws/lambda/pipeline_orchestrator/_reservation_state.py \
      deploy/aws/lambda/pipeline_orchestrator/_gap_step.py \
@@ -29,6 +30,7 @@ COPY deploy/aws/lambda/pipeline_orchestrator/handler.py \
      deploy/aws/lambda/pipeline_orchestrator/_deadline.py \
      deploy/aws/lambda/pipeline_orchestrator/_http_abort.py \
      deploy/aws/lambda/pipeline_orchestrator/_socket_cleanup.py \
+     deploy/aws/lambda/pipeline_orchestrator/_stage_state.py \
      deploy/aws/lambda/pipeline_orchestrator/_reservation_ops.py \
      deploy/aws/lambda/pipeline_orchestrator/_dispatch.py \
      deploy/aws/lambda/pipeline_orchestrator/_connection.py \

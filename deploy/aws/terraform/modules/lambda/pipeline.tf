@@ -140,6 +140,7 @@ resource "aws_lambda_function" "pipeline_orchestrator" {
       MODE                = "saas"
       RESULTS_BUCKET      = var.results_bucket_name
       UPLOADS_BUCKET      = var.uploads_bucket_name
+      CHECKPOINTS_BUCKET  = var.checkpoints_bucket_name
       JOBS_TABLE          = var.jobs_table_name
       SESSIONS_TABLE      = var.sessions_table_name
       USAGE_TABLE         = var.usage_table_name
