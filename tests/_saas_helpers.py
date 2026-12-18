@@ -11,6 +11,11 @@ from unittest.mock import MagicMock
 
 from _durable_fakes import FakeDurableContext as FakeDurableContext
 from _durable_fakes import install_sdk_stubs
+from _saas_stage_fakes import (
+    FakeBucket,
+    FakeGapStages,
+    install_bucket,
+)
 
 from whitespace.schemas.gap import UnmetNeed
 from whitespace.schemas.idea import IdeationProposal
@@ -53,6 +58,7 @@ class FakePipeline:
     ) -> None:
         self.needs = needs or [_need("Gap A")]
         self.proposals = proposals or [_proposal("Idea X")]
+        self.gap_stages = FakeGapStages()
         self.analyse_calls = 0
         self.ideate_calls = 0
         self.router = FakeRouter([])
@@ -105,6 +111,7 @@ def install_runtime(monkeypatch: Any, pipeline: Any, store: Any, request: Any) -
 
     from whitespace.config import Config
 
+    install_bucket(monkeypatch, FakeBucket())
     monkeypatch.setattr(_runtime, "build_shared", lambda _config: FakeShared())
     monkeypatch.setattr(
         _runtime, "Pipeline", types.SimpleNamespace(from_shared=lambda *_a, **_kw: pipeline)
@@ -175,5 +182,7 @@ def _evt(job_id: str, intent: str, **kw: Any) -> dict:
             "fresh_start": bool(kw.get("fresh_start", False)),
             "profile_paths": list(kw.get("profile_paths", [])),
             "doc_paths": list(kw.get("doc_paths", [])),
+            "domain": kw.get("domain", ""),
+            "keep_findings": bool(kw.get("keep_findings", False)),
         },
     }
