@@ -83,7 +83,14 @@ class PipelineRecorder:
         self.calls: list[tuple[Any, Any, Any]] = []
         self.built: list[FakePipeline] = []
 
-    def from_shared(self, shared: Any, config: Any, *, session_store: Any = None) -> FakePipeline:
+    def from_shared(
+        self,
+        shared: Any,
+        config: Any,
+        *,
+        registry_path: Any = None,
+        session_store: Any = None,
+    ) -> FakePipeline:
         self.calls.append((shared, config, session_store))
         pipeline = FakePipeline()
         self.built.append(pipeline)

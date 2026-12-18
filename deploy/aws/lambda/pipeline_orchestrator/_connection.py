@@ -1,4 +1,5 @@
-"""Connecting the kept clients: one checked build, and the connection attempts of a run."""
+"""Connecting the kept clients: one checked build, the connection attempts of a run, and the
+time limit on opening a dropped run again."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from _settings import SecretsError
 from _teardown import close_quietly
 from neo4j.exceptions import AuthError, ServiceUnavailable, SessionExpired
 
+from whitespace.timebox import TimeBoxExceeded, within
 from whitespace.tools.retry import transient_retry
 
 if TYPE_CHECKING:
@@ -25,6 +27,21 @@ UNREACHABLE = "The knowledge graph could not be reached. Please try again in a f
 
 class GraphUnavailableError(RuntimeError):
     """The knowledge graph did not answer within the connection attempts of a run."""
+
+
+class ReopenTimeout(Exception):
+    """Opening a dropped run again passed its limit; the step hands over instead."""
+
+
+async def reopening(opening: Awaitable[None], seconds: float | None) -> None:
+    """Await ``opening``, held to ``seconds`` when given; past it raise ``ReopenTimeout``."""
+    if seconds is None:
+        await opening
+        return
+    try:
+        await within(opening, seconds)
+    except TimeBoxExceeded as error:
+        raise ReopenTimeout(f"Opening the run again passed {seconds:.0f} seconds") from error
 
 
 async def discard(shared: SharedClients) -> None:

@@ -36,6 +36,7 @@ COPY deploy/aws/lambda/pipeline_orchestrator/handler.py \
      deploy/aws/lambda/pipeline_orchestrator/_loop.py ./
 
 ENV MODE=saas
+ENV MODEL_REGISTRY_PATH=/app/model_registry.yaml
 
 ENTRYPOINT ["python", "-m", "awslambdaric"]
 CMD ["handler.handler"]

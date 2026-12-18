@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,20 @@ if TYPE_CHECKING:
     from whitespace.orchestration.pipeline import Pipeline
 
 logger = logging.getLogger(__name__)
+
+
+def _default_registry_path() -> Path:
+    """Resolve ``model_registry.yaml`` from env, editable source tree, or working directory."""
+    env_path = os.environ.get("MODEL_REGISTRY_PATH")
+    if env_path:
+        return Path(env_path)
+    package_relative = Path(__file__).resolve().parents[3] / "model_registry.yaml"
+    if package_relative.is_file():
+        return package_relative
+    cwd_path = Path.cwd() / "model_registry.yaml"
+    if cwd_path.is_file():
+        return cwd_path
+    return package_relative
 
 
 def build_shared(config: Config) -> SharedClients:
@@ -97,7 +112,7 @@ def build_run_pipeline(
     from whitespace.tools.search.web_search import WebSearch
 
     if registry_path is None:
-        registry_path = Path(__file__).resolve().parents[3] / "model_registry.yaml"
+        registry_path = _default_registry_path()
 
     neo4j = shared.neo4j
     graphiti = shared.graphiti

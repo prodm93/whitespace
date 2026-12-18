@@ -41,7 +41,11 @@ def _new_client() -> Any:
     return boto3.client(
         "secretsmanager",
         region_name=os.environ.get("AWS_REGION", "us-east-1"),
-        config=BotoConfig(retries={"total_max_attempts": 1}),
+        config=BotoConfig(
+            connect_timeout=5.0,
+            read_timeout=10.0,
+            retries={"total_max_attempts": 1},
+        ),
     )
 
 
