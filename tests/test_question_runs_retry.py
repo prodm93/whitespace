@@ -22,6 +22,7 @@ from whitespace.orchestration._research_stage import ResearchStage, RunMemory
 from whitespace.orchestration.gap_council_graph import GapCouncilGraph
 from whitespace.schemas.critique import CriticAssessment, CriticReport
 from whitespace.schemas.gap import CandidateGap, GapExploration, UnmetNeed
+from whitespace.schemas.ontology import OntologyDefinition
 from whitespace.schemas.profile import ProfessionalProfile
 from whitespace.schemas.question import GateDecision, ProposedQuestion, UserAnswer
 from whitespace.store.sqlite_store import SqliteSessionStore
@@ -249,7 +250,7 @@ async def _real_council_runs(tmp_path: Path, store: SqliteSessionStore, critic_r
         MagicMock(research=AsyncMock(return_value=[])),
         dedup,
         MagicMock(),
-        MagicMock(run=AsyncMock()),
+        MagicMock(infer_ontology=AsyncMock(return_value=OntologyDefinition()), build=AsyncMock()),
         store,
     )
     council = GapCouncilGraph(identifiers, critic, synthesiser, research, gate)

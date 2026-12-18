@@ -1,4 +1,4 @@
-"""LangGraph for gap analysis: research, then ingest, then a two-channel council."""
+"""LangGraph for gap analysis: search, then the graph build, then a two-channel council."""
 
 from __future__ import annotations
 
@@ -25,9 +25,10 @@ from whitespace.orchestration._gap_critique_phase import (
 )
 from whitespace.orchestration._gap_question_stage import run_question_gate_node
 from whitespace.orchestration._gap_research_phase import (
+    run_build_node,
     run_craft_queries_node,
     run_identifiers_node,
-    run_research_node,
+    run_search_node,
 )
 from whitespace.orchestration._gap_snapshot import GapSnapshotWriter
 from whitespace.orchestration._research_stage import ResearchStage, RunMemory
@@ -62,12 +63,14 @@ class GapCouncilGraph:
     def _build_first_half(self) -> Any:
         builder = StateGraph(GapCouncilState)
         builder.add_node("craft_queries", self._run_craft_queries)
-        builder.add_node("research", self._run_research)
+        builder.add_node("search", self._run_search)
+        builder.add_node("build", self._run_build)
         builder.add_node("fan_out_identifiers", self._run_identifiers)
         builder.add_node("question_gate_node", self._run_question_gate)
         builder.set_entry_point("craft_queries")
-        builder.add_edge("craft_queries", "research")
-        builder.add_edge("research", "fan_out_identifiers")
+        builder.add_edge("craft_queries", "search")
+        builder.add_edge("search", "build")
+        builder.add_edge("build", "fan_out_identifiers")
         builder.add_edge("fan_out_identifiers", "question_gate_node")
         builder.add_edge("question_gate_node", END)
         return builder.compile()
@@ -135,11 +138,40 @@ class GapCouncilGraph:
         discards = cast(list[dict[str, str]], final_state.get("final_discards", []))
         return needs, discards
 
+    @property
+    def research(self) -> ResearchStage:
+        return self._research
+
+    async def craft_queries(self, state: GapCouncilState) -> list[str]:
+        """The identifiers' queries for the state's domain, profile and memory."""
+        update = await run_craft_queries_node(self._identifiers, state)
+        return cast(list[str], update["queries"])
+
+    async def identify(
+        self,
+        state: GapCouncilState,
+        *,
+        gate_prior: bool = True,
+        defer_discards: bool = False,
+    ) -> GapCouncilState:
+        """The identifiers' candidates on a state whose graph is built; asks no question."""
+        update = await run_identifiers_node(
+            self._identifiers,
+            self._research,
+            state,
+            gate_prior=gate_prior,
+            defer_discards=defer_discards,
+        )
+        return cast(GapCouncilState, {**state, **update, "pending_questions": []})
+
     async def _run_craft_queries(self, state: GapCouncilState) -> dict[str, Any]:
         return await run_craft_queries_node(self._identifiers, state)
 
-    async def _run_research(self, state: GapCouncilState) -> dict[str, Any]:
-        return await run_research_node(self._research, state)
+    async def _run_search(self, state: GapCouncilState) -> dict[str, Any]:
+        return await run_search_node(self._research, state)
+
+    async def _run_build(self, state: GapCouncilState) -> dict[str, Any]:
+        return await run_build_node(self._research, state)
 
     async def _run_identifiers(self, state: GapCouncilState) -> dict[str, Any]:
         return await run_identifiers_node(self._identifiers, self._research, state)

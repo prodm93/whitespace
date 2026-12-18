@@ -1,19 +1,18 @@
-"""Pre-council research stage: execute queries, dedup, store, ingest.
-
-Pure coordination. Query crafting stays with the identifiers, judgment
-stays with the council.
-"""
+"""Pre-council research stage: execute queries, dedup, store, ingest."""
 
 from __future__ import annotations
 
+import inspect
 import logging
 from dataclasses import asdict, dataclass, field
 from typing import Any, TypeVar
 
 from whitespace.agents.council.prior_art_agent import PriorArtAgent
+from whitespace.domain import IngestResult
 from whitespace.orchestration._prior_output_gate import gate_against_prior
 from whitespace.orchestration.ingest_graph import IngestGraph
 from whitespace.schemas.critique import CandidateLike
+from whitespace.schemas.ontology import OntologyDefinition
 from whitespace.schemas.research import RawFinding
 from whitespace.store.base import SessionStore
 from whitespace.tools.dedup import SemanticDeduplicator
@@ -106,7 +105,15 @@ class ResearchStage:
         findings arrive via ``prior_findings`` instead of being paid for
         again); only findings new to this run are persisted.
         """
-        prior_findings = prior_findings or []
+        new_findings = await self.search(queries, domain=domain, prior_queries=prior_queries)
+        pool = await self._dedup.dedup((prior_findings or []) + new_findings)
+        await self.store_new(run_id, pool, new_findings, keep_findings=keep_findings)
+        return pool
+
+    async def search(
+        self, queries: list[str], *, domain: str, prior_queries: list[str] | None = None
+    ) -> list[RawFinding]:
+        """Run the queries not run before, and tag each finding with the domain."""
         already_run = {q.strip().lower() for q in (prior_queries or [])}
         fresh_queries = [q for q in queries if q.strip().lower() not in already_run]
         if len(fresh_queries) < len(queries):
@@ -116,12 +123,31 @@ class ResearchStage:
             )
         raw = await self._prior_art.research(fresh_queries)
         norm_domain = domain.strip().lower()
-        new_findings = [f.model_copy(update={"domain": norm_domain}) for f in raw]
-        pool = await self._dedup.dedup(prior_findings + new_findings)
+        return [f.model_copy(update={"domain": norm_domain}) for f in raw]
+
+    async def store_new(
+        self,
+        run_id: str,
+        pool: list[RawFinding],
+        new_findings: list[RawFinding],
+        *,
+        keep_findings: bool,
+    ) -> None:
+        """Persist the findings of the pool that this run found, when the user opted in."""
         new_ids = {id(f) for f in new_findings}
         if keep_findings and self._store is not None:
             await self._store.save_raw_findings(run_id, [f for f in pool if id(f) in new_ids])
-        return pool
+
+    async def evaluate_gate(
+        self,
+        pool: list[C],
+        prior_texts: list[str],
+        domain: str = "",
+    ) -> tuple[list[C], dict[str, str], list[dict[str, str]]]:
+        """Score candidates against previous runs without persisting discards."""
+        kept, flags, kill_items = await gate_against_prior(self._dedup, pool, prior_texts)
+        tagged = [{**item, "domain": domain} for item in kill_items]
+        return kept, flags, tagged
 
     async def gate_pool(
         self,
@@ -136,8 +162,7 @@ class ResearchStage:
         Returns the surviving pool and a flags dict mapping candidate IDs
         to a note for the critic when a candidate is in the grey zone.
         """
-        kept, flags, kill_items = await gate_against_prior(self._dedup, pool, prior_texts)
-        kill_items = [{**item, "domain": domain} for item in kill_items]
+        kept, flags, kill_items = await self.evaluate_gate(pool, prior_texts, domain)
         if kill_items:
             await self.record_discards(run_id, kind, kill_items, domain)
             logger.info("ResearchStage: gated %d cross-run duplicates", len(kill_items))
@@ -149,7 +174,36 @@ class ResearchStage:
         if self._store is not None and items:
             await self._store.save_discards(run_id, kind, items)
 
-    async def ingest(self, doc_paths: list[str], findings: list[RawFinding]) -> None:
+    async def infer_ontology(
+        self, doc_paths: list[str], findings: list[RawFinding]
+    ) -> OntologyDefinition:
+        """The ontology of the graph build, from the files and the findings."""
+        documents = [self._normaliser.from_finding(f) for f in findings]
+        return await self._ingest.infer_ontology(doc_paths, documents)
+
+    async def ingest(
+        self,
+        doc_paths: list[str],
+        findings: list[RawFinding],
+        ontology: OntologyDefinition,
+        *,
+        run_id: str,
+        start: int = 0,
+        stop: int | None = None,
+        seconds: float | None = None,
+    ) -> IngestResult:
         """One graph build: user documents and research findings together."""
         documents = [self._normaliser.from_finding(f) for f in findings]
-        await self._ingest.run(doc_paths, documents=documents)
+        return await self._ingest.build(
+            doc_paths, documents, ontology, run_id=run_id, start=start, stop=stop, seconds=seconds
+        )
+
+    def item_names(self, doc_paths: list[str], findings: list[RawFinding]) -> list[str]:
+        """The plain names of the build items, files then findings."""
+        documents = [self._normaliser.from_finding(f) for f in findings]
+        return self._ingest.item_names(doc_paths, documents)
+
+    async def clean_run_duplicates(self, run_id: str, item_count: int) -> None:
+        clean = getattr(self._ingest, "clean_run_duplicates", None)
+        if inspect.iscoroutinefunction(clean):
+            await clean(run_id, item_count)

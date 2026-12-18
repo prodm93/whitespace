@@ -30,6 +30,7 @@ from whitespace.orchestration.pipeline import Pipeline
 from whitespace.schemas.critique import CriticAssessment, CriticReport
 from whitespace.schemas.gap import CandidateGap, GapExploration
 from whitespace.schemas.idea import CandidateIdea, IdeaExploration, IdeationProposal
+from whitespace.schemas.ontology import OntologyDefinition
 from whitespace.schemas.profile import ProfessionalProfile
 from whitespace.schemas.question import ProposedQuestion, UserAnswer
 from whitespace.store.sqlite_store import SqliteSessionStore
@@ -113,7 +114,7 @@ async def _real_pipeline(
         MagicMock(research=AsyncMock(return_value=[])),
         dedup,  # type: ignore[arg-type]
         MagicMock(),
-        MagicMock(run=AsyncMock()),
+        MagicMock(infer_ontology=AsyncMock(return_value=OntologyDefinition()), build=AsyncMock()),
         store,
     )
     gap_council = GapCouncilGraph([identifier], gap_critic, gap_synth, research, gate)

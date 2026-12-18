@@ -10,8 +10,10 @@ from whitespace.orchestration._research_stage import RunMemory
 from whitespace.orchestration._state_codec import Codec, dump_state, load_state
 from whitespace.schemas.critique import CriticReport
 from whitespace.schemas.gap import CandidateGap, UnmetNeed
+from whitespace.schemas.ontology import OntologyDefinition
 from whitespace.schemas.profile import ProfessionalProfile
 from whitespace.schemas.question import ProposedQuestion, QuestionRecord, UserAnswer
+from whitespace.schemas.research import RawFinding
 
 
 class GapCouncilState(TypedDict, total=False):
@@ -22,6 +24,8 @@ class GapCouncilState(TypedDict, total=False):
     run_id: str
     run_memory: RunMemory
     queries: list[str]
+    findings: list[RawFinding]
+    ontology: OntologyDefinition | None
     findings_text: str
     findings_by_role: dict[str, str]
     candidates: list[CandidateGap]
@@ -40,9 +44,11 @@ class GapCouncilState(TypedDict, total=False):
 _MODELS: dict[str, type[BaseModel]] = {
     "profile": ProfessionalProfile,
     "report": CriticReport,
+    "ontology": OntologyDefinition,
 }
 _MODEL_LISTS: dict[str, type[BaseModel]] = {
     "candidates": CandidateGap,
+    "findings": RawFinding,
     "proposed_questions": ProposedQuestion,
     "pending_questions": QuestionRecord,
     "user_answers": UserAnswer,

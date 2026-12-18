@@ -15,6 +15,7 @@ from whitespace.orchestration._research_stage import ResearchStage, RunMemory
 from whitespace.orchestration.gap_council_graph import GapCouncilGraph
 from whitespace.schemas.critique import CriticAssessment, CriticReport
 from whitespace.schemas.gap import CandidateGap, GapExploration, UnmetNeed
+from whitespace.schemas.ontology import OntologyDefinition
 from whitespace.schemas.profile import ProfessionalProfile
 from whitespace.schemas.question import ProposedQuestion
 
@@ -71,6 +72,7 @@ def _graph(writer: GapSnapshotWriter | None) -> GapCouncilGraph:
     )
     research = MagicMock(spec=ResearchStage)
     research.research = AsyncMock(return_value=[])
+    research.infer_ontology = AsyncMock(return_value=OntologyDefinition())
     research.gate_pool = AsyncMock(side_effect=lambda pool, *_args: (pool, {}))
     return GapCouncilGraph([identifier], critic, synthesiser, research, snapshot_writer=writer)
 

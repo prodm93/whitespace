@@ -1,10 +1,12 @@
-"""Council research phase: query, research and identifier nodes for GapCouncilGraph."""
+"""Council research phase: query, search, build and identifier nodes for GapCouncilGraph."""
 
 from __future__ import annotations
 
+import inspect
 import logging
 from typing import Any
 
+from whitespace.agents._graph_items import GraphBuildError
 from whitespace.agents.council._question_proposals import resolve_question_candidate_ids
 from whitespace.agents.council.gap_identifier import GapIdentifier
 from whitespace.orchestration._council_common import assign_candidate_ids, collect_batches
@@ -26,15 +28,15 @@ async def run_craft_queries_node(
         )
         for role in roles
     ]
-    batches = await collect_batches(roles, tasks, "GapCouncilGraph.queries")
+    batches = await collect_batches(roles, tasks, "GapCouncilGraph.queries", require_any=True)
     queries: list[str] = []
     for _, batch in batches:
         queries.extend(q for q in batch if q not in queries)
     return {"queries": queries}
 
 
-async def run_research_node(research: ResearchStage, state: GapCouncilState) -> dict[str, Any]:
-    """Run every query, build the graph once, and render the findings channel."""
+async def run_search_node(research: ResearchStage, state: GapCouncilState) -> dict[str, Any]:
+    """Run every query, drop near-duplicates and render the findings channel."""
     findings = await research.research(
         state["queries"],
         domain=state["domain"],
@@ -43,12 +45,32 @@ async def run_research_node(research: ResearchStage, state: GapCouncilState) -> 
         prior_queries=state["run_memory"].prior_queries,
         prior_findings=state["run_memory"].prior_findings,
     )
-    await research.ingest(state["doc_paths"], findings)
-    return {"findings_text": format_findings(findings)}
+    return {"findings": findings, "findings_text": format_findings(findings)}
+
+
+async def run_build_node(research: ResearchStage, state: GapCouncilState) -> dict[str, Any]:
+    """Infer the ontology when the state has none, then build the graph once from every item."""
+    findings = state["findings"]
+    ontology = state.get("ontology")
+    if ontology is None:
+        ontology = await research.infer_ontology(state["doc_paths"], findings)
+    result = await research.ingest(state["doc_paths"], findings, ontology, run_id=state["run_id"])
+    total_items = len(state["doc_paths"]) + len(findings)
+    if total_items > 0 and result.documents_processed == 0 and result.documents_failed > 0:
+        raise GraphBuildError(f"All {total_items} graph build items failed")
+    clean = getattr(research, "clean_run_duplicates", None)
+    if total_items > 0 and inspect.iscoroutinefunction(clean):
+        await clean(state["run_id"], total_items)
+    return {"ontology": ontology}
 
 
 async def run_identifiers_node(
-    identifiers: dict[str, GapIdentifier], research: ResearchStage, state: GapCouncilState
+    identifiers: dict[str, GapIdentifier],
+    research: ResearchStage,
+    state: GapCouncilState,
+    *,
+    gate_prior: bool = True,
+    defer_discards: bool = False,
 ) -> dict[str, Any]:
     """Each identifier analyses both channels; the pool passes the duplicate gate."""
     roles = list(identifiers)
@@ -57,17 +79,26 @@ async def run_identifiers_node(
         identifiers[role].run(state["profile"], state["findings_text"], mem.memory, mem.neighbours)
         for role in roles
     ]
-    batches = await collect_batches(roles, tasks, "GapCouncilGraph")
+    batches = await collect_batches(roles, tasks, "GapCouncilGraph", require_any=True)
     pool = assign_candidate_ids([(role, out.gaps) for role, out in batches])
-    pool, flags = await research.gate_pool(
-        pool, state["run_memory"].prior_texts, state["run_id"], "gap", state["domain"]
-    )
+    held = list(state.get("held_discards", []))
+    if gate_prior and defer_discards:
+        pool, flags, kills = await research.evaluate_gate(
+            pool, state["run_memory"].prior_texts, state["domain"]
+        )
+        held = held + kills
+    elif gate_prior:
+        pool, flags = await research.gate_pool(
+            pool, state["run_memory"].prior_texts, state["run_id"], "gap", state["domain"]
+        )
+    else:
+        flags = {}
     proposals = resolve_question_candidate_ids(
         [question for _, output in batches for question in output.proposed_questions],
         pool,
     )
     logger.info("GapCouncilGraph: %d candidates after gate", len(pool))
-    return {
+    result: dict[str, Any] = {
         "candidates": pool,
         "proposed_questions": proposals,
         "gate_flags": flags,
@@ -75,3 +106,6 @@ async def run_identifiers_node(
         "report": None,
         "revision_round": 0,
     }
+    if defer_discards:
+        result["held_discards"] = held
+    return result

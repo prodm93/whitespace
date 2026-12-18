@@ -28,7 +28,7 @@ async def run_ideators_node(
         ideators[role].run(state["selected_needs"], state["graph_context"], state["profile"])
         for role in roles
     ]
-    batches = await collect_batches(roles, tasks, "IdeationCouncilGraph")
+    batches = await collect_batches(roles, tasks, "IdeationCouncilGraph", require_any=True)
     pool = assign_candidate_ids([(role, output.ideas) for role, output in batches])
     logger.info(
         "IdeationCouncilGraph: %d/%d ideators succeeded (%d candidates)",
@@ -60,7 +60,7 @@ async def run_novelty_node(
         by_role.setdefault(candidate.source_role, []).append(candidate)
     roles = [role for role in by_role if role in ideators]
     tasks = [ideators[role].novelty_filter(by_role[role], prior_art) for role in roles]
-    batches = await collect_batches(roles, tasks, "IdeationCouncilGraph.novelty")
+    batches = await collect_batches(roles, tasks, "IdeationCouncilGraph.novelty", require_any=True)
     survivors = [c for _, (kept, _) in batches for c in kept]
     discards = [novelty_discard(c) for _, (_, dropped) in batches for c in dropped]
     logger.info(

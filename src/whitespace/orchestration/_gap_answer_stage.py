@@ -95,7 +95,8 @@ async def run_refine_node(
         "gate_flags": {**state.get("gate_flags", {}), **flags},
         "findings_text": findings_text,
         "queries": state["queries"] + queries,
-        "held_discards": [{**kill, "domain": state["domain"]} for kill in kills],
+        "held_discards": list(state.get("held_discards", []))
+        + [{**kill, "domain": state["domain"]} for kill in kills],
     }
 
 
