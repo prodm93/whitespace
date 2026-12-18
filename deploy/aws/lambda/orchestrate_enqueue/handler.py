@@ -18,6 +18,8 @@ import logging
 import os
 import uuid
 
+from whitespace._document_formats import UNSUPPORTED_DOCUMENT, supported_document
+
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -53,9 +55,12 @@ def handler(event: dict, context: object) -> dict:
 
     from _paths import owned_keys
 
-    for field in ("profile_paths", "doc_paths"):
-        if not owned_keys(body.get(field, []), user_id):
+    for field, kind in (("profile_paths", "profile"), ("doc_paths", "domain")):
+        keys = body.get(field, [])
+        if not owned_keys(keys, user_id):
             return _response(400, {"error": "Invalid upload path"})
+        if any(not supported_document(key, kind) for key in keys):
+            return _response(400, {"error": UNSUPPORTED_DOCUMENT})
 
     job_id = uuid.uuid4().hex
 

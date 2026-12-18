@@ -89,7 +89,8 @@ export async function triggerIngest(
     body: form,
   });
   if (!res.ok) {
-    throw new Error(`Ingest failed: ${res.status}`);
+    const error = await res.json().catch(() => null);
+    throw new Error(typeof error?.detail === "string" ? error.detail : `Ingest failed: ${res.status}`);
   }
   return res.json();
 }
@@ -152,11 +153,12 @@ export async function getLatestRuns(): Promise<LatestRunsResponse> {
 export async function requestUploadUrl(
   filename: string,
   fileSize: number,
+  kind: "profile" | "domain",
 ): Promise<UploadUrlResponse> {
   const res = await fetch(`${API_BASE}/api/upload-url`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(await authHeaders()) },
-    body: JSON.stringify({ filename, file_size: fileSize }),
+    body: JSON.stringify({ filename, file_size: fileSize, document_kind: kind }),
   });
   if (!res.ok) {
     const text = await res.text();

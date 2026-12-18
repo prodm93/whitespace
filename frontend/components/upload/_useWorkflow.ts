@@ -4,6 +4,7 @@ import { orchestrate, triggerIngest } from "@/lib/api";
 import type { WorkflowActions, WorkflowState } from "./_workflowTypes";
 import type { Phase } from "./_workflowTypes";
 import { buildIntent, submitSaaS } from "./_workflowUpload";
+import { supportedUpload, UNSUPPORTED_DOCUMENT } from "./_uploadFormats";
 import { useResume } from "./_useResume";
 import { useFileList } from "./_useFileList";
 import { useAnalysis } from "./_useAnalysis";
@@ -60,6 +61,13 @@ export function useWorkflow(): WorkflowState & WorkflowActions {
     }
     if (profileFiles.length === 0) {
       setError("Upload at least one professional profile document.");
+      return;
+    }
+    if (
+      !profileFiles.every((file) => supportedUpload(file, "profile")) ||
+      !domainFiles.every((file) => supportedUpload(file, "domain"))
+    ) {
+      setError(UNSUPPORTED_DOCUMENT);
       return;
     }
     setSubmitting(true);

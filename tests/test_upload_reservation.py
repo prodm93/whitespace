@@ -130,7 +130,7 @@ def test_presign_failure_releases_slot(upload_url_handler, fake_dynamo, _mock_bo
 def test_clean_filename_keeps_only_a_usable_last_part(
     upload_url_handler: Any, name: object, cleaned: str
 ) -> None:
-    assert upload_url_handler._clean_filename(name) == cleaned
+    assert upload_url_handler.clean_filename(name) == cleaned
 
 
 @pytest.mark.protects("upload-key-under-caller-prefix")

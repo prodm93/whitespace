@@ -25,6 +25,10 @@ for func in "${FUNCTIONS[@]}"; do
     fi
 
     cp "${func_dir}"/*.py "${work_dir}/"
+    if [[ "$func" == "orchestrate_enqueue" || "$func" == "upload_url" ]]; then
+        mkdir -p "${work_dir}/whitespace"
+        cp "${SCRIPT_DIR}/../../src/whitespace/"{__init__,_document_formats}.py "${work_dir}/whitespace/"
+    fi
 
     (cd "${work_dir}" && zip -q -r "${BUILD_DIR}/${func}.zip" .)
 

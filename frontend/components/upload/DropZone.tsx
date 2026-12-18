@@ -2,10 +2,10 @@
 
 import { useCallback, useRef, useState } from "react";
 import type { UploadedFile } from "@/types";
-
-const ACCEPTED = ".pdf,.docx,.txt,.csv,.xlsx";
+import { EXTENSIONS, type DocumentKind } from "./_uploadFormats";
 
 interface DropZoneProps {
+  kind: DocumentKind;
   label: string;
   description: string;
   files: UploadedFile[];
@@ -19,6 +19,7 @@ function nextId(): string {
 }
 
 export default function DropZone({
+  kind,
   label,
   description,
   files,
@@ -77,7 +78,7 @@ export default function DropZone({
           ref={inputRef}
           type="file"
           multiple
-          accept={ACCEPTED}
+          accept={EXTENSIONS[kind].join(",")}
           onChange={handleChange}
           className="drop-zone__input"
         />
@@ -85,7 +86,7 @@ export default function DropZone({
           Drop files here or click to browse
         </span>
         <span className="drop-zone__formats">
-          PDF, DOCX, TXT, CSV, XLSX
+          {EXTENSIONS[kind].map((ext) => ext.slice(1).toUpperCase()).join(", ")}
         </span>
       </div>
 

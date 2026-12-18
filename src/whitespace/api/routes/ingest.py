@@ -2,8 +2,9 @@ import logging
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
+from whitespace._document_formats import UNSUPPORTED_DOCUMENT, clean_filename, supported_document
 from whitespace.api.models import JobResponse
 from whitespace.domain import JobStatus
 from whitespace.middleware.auth import CurrentUser, get_current_user
@@ -13,17 +14,12 @@ from whitespace.queue.base import JobQueue
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-ALLOWED_EXTENSIONS = {".pdf", ".docx", ".txt", ".csv", ".xlsx"}
-
 
 async def _save_uploads(uploads: list[UploadFile], prefix: str) -> list[str]:
     paths: list[str] = []
     for upload in uploads:
-        filename = upload.filename or "upload"
+        filename = clean_filename(upload.filename)
         ext = Path(filename).suffix.lower()
-        if ext not in ALLOWED_EXTENSIONS:
-            logger.warning("Skipping unsupported file type: %s", filename)
-            continue
         with tempfile.NamedTemporaryFile(
             delete=False,
             suffix=ext,
@@ -47,6 +43,10 @@ async def trigger_ingest(
     _usage: None = Depends(check_usage),
 ) -> JobResponse:
     logger.info("Ingest requested by user=%s domain=%s", user.user_id, domain)
+
+    for kind, files in (("profile", profile_files), ("domain", domain_files)):
+        if any(not supported_document(file.filename or "", kind) for file in files):
+            raise HTTPException(422, UNSUPPORTED_DOCUMENT)
 
     profile_paths = await _save_uploads(profile_files, "profile")
     domain_paths = await _save_uploads(domain_files, "domain")

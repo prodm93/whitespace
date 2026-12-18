@@ -8,6 +8,8 @@ import os
 import time
 import uuid
 
+from whitespace._document_formats import UNSUPPORTED_DOCUMENT, clean_filename, supported_document
+
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -38,7 +40,11 @@ def handler(event: dict, context: object) -> dict:
     except (json.JSONDecodeError, TypeError):
         return _response(400, {"error": "Invalid JSON body"})
 
-    filename = _clean_filename(body.get("filename", "upload"))
+    if not isinstance(body, dict):
+        return _response(400, {"error": UNSUPPORTED_DOCUMENT})
+    filename = clean_filename(body.get("filename"))
+    if not supported_document(filename, body.get("document_kind", "profile")):
+        return _response(400, {"error": UNSUPPORTED_DOCUMENT})
     file_size = int(body.get("file_size", 0))
 
     limits = _TIER_LIMITS.get(tier, _TIER_LIMITS[_DEFAULT_TIER])
@@ -66,14 +72,6 @@ def handler(event: dict, context: object) -> dict:
 
     logger.info("Presigned POST issued for user=%s key=%s", user_id, key)
     return _response(200, {"s3_key": key, "presigned_post": presigned})
-
-
-def _clean_filename(name: object) -> str:
-    """Keep only the part after the last ``/`` or ``\\``; an unusable name becomes ``upload``."""
-    if not isinstance(name, str):
-        return "upload"
-    last = name.replace("\\", "/").rsplit("/", 1)[-1]
-    return "upload" if last in ("", ".", "..") else last
 
 
 def _reclaim_expired(dynamodb, user_id: str) -> None:

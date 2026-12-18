@@ -11,12 +11,13 @@ export function buildIntent(
   return fresh ? `${base}, ignoring prior memory.` : base;
 }
 
-export async function uploadFilesSequentially(
+async function uploadFilesSequentially(
+  kind: "profile" | "domain",
   files: File[],
 ): Promise<string[]> {
   const keys: string[] = [];
   for (const f of files) {
-    const resp = await requestUploadUrl(f.name, f.size);
+    const resp = await requestUploadUrl(f.name, f.size, kind);
     await uploadToS3(f, resp);
     keys.push(resp.s3_key);
   }
@@ -29,8 +30,8 @@ export async function submitSaaS(
   domain: string,
   keepFindings: boolean,
 ) {
-  const profileKeys = await uploadFilesSequentially(profileRawFiles);
-  const docKeys = await uploadFilesSequentially(domainRawFiles);
+  const profileKeys = await uploadFilesSequentially("profile", profileRawFiles);
+  const docKeys = await uploadFilesSequentially("domain", domainRawFiles);
   return orchestrate(buildIntent(domain, keepFindings), [], false, {
     profile_paths: profileKeys,
     doc_paths: docKeys,

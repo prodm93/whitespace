@@ -75,6 +75,7 @@ export default function InputPhase({
 
       <div className="workspace__zones">
         <DropZone
+          kind="profile"
           label="Your professional profile"
           description="Upload your resume, CV, publications, or project descriptions. Multiple files build a richer profile."
           files={profileFiles}
@@ -82,6 +83,7 @@ export default function InputPhase({
           onRemove={removeProfile}
         />
         <DropZone
+          kind="domain"
           label="Domain documents"
           description="Optional. Patent PDFs, technical papers, or discovery write-ups to supplement the automated search."
           files={domainFiles}
