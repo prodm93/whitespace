@@ -7,6 +7,8 @@ import logging
 import os
 from typing import Any
 
+from _deadline import boto_config
+
 logger = logging.getLogger(__name__)
 
 _AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
@@ -34,7 +36,9 @@ def _set_status(
         names["#err"] = "error"
         vals[":err"] = error
     try:
-        boto3.resource("dynamodb", region_name=_AWS_REGION).Table(_JOBS_TABLE).update_item(
+        boto3.resource("dynamodb", region_name=_AWS_REGION, config=boto_config()).Table(
+            _JOBS_TABLE
+        ).update_item(
             Key={"job_id": job_id},
             ConditionExpression="attribute_exists(job_id)",
             UpdateExpression=expr,
@@ -52,7 +56,7 @@ def _publish(job_id: str, result: dict[str, Any]) -> None:
     import boto3
 
     key = f"results/{job_id}.json"
-    boto3.client("s3", region_name=_AWS_REGION).put_object(
+    boto3.client("s3", region_name=_AWS_REGION, config=boto_config()).put_object(
         Bucket=_RESULTS_BUCKET, Key=key, Body=json.dumps(result)
     )
     _set_status(job_id, "completed", result_key=key)

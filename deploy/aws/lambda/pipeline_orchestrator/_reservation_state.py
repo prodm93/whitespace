@@ -6,6 +6,8 @@ import logging
 import os
 from typing import Literal
 
+from _deadline import boto_config
+
 logger = logging.getLogger(__name__)
 
 _AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
@@ -30,7 +32,9 @@ def _expire_reservation_lease(job_id: str, user_id: str) -> None:
     from botocore.exceptions import ClientError
 
     try:
-        boto3.resource("dynamodb", region_name=_AWS_REGION).Table(_JOBS_TABLE).update_item(
+        boto3.resource("dynamodb", region_name=_AWS_REGION, config=boto_config()).Table(
+            _JOBS_TABLE
+        ).update_item(
             Key={"job_id": job_id},
             ConditionExpression=(
                 "attribute_exists(job_id) AND user_id = :uid "
@@ -58,7 +62,7 @@ def _validate_and_start(job_id: str, user_id: str) -> ReservationStartOutcome:
     import boto3
     from botocore.exceptions import ClientError
 
-    dynamo = boto3.resource("dynamodb", region_name=_AWS_REGION)
+    dynamo = boto3.resource("dynamodb", region_name=_AWS_REGION, config=boto_config())
     now = int(time.time())
 
     try:
@@ -87,6 +91,7 @@ def _validate_and_start(job_id: str, user_id: str) -> ReservationStartOutcome:
             raise
 
     try:
+        dynamo = boto3.resource("dynamodb", region_name=_AWS_REGION, config=boto_config())
         dynamo.Table(_JOBS_TABLE).update_item(
             Key={"job_id": job_id},
             ConditionExpression=(
@@ -105,6 +110,7 @@ def _validate_and_start(job_id: str, user_id: str) -> ReservationStartOutcome:
         if exc.response["Error"]["Code"] != "ConditionalCheckFailedException":
             raise
 
+    dynamo = boto3.resource("dynamodb", region_name=_AWS_REGION, config=boto_config())
     resp = dynamo.Table(_JOBS_TABLE).get_item(Key={"job_id": job_id}, ConsistentRead=True)
     item = resp.get("Item")
     if not item:

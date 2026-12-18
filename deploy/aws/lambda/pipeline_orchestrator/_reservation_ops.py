@@ -11,6 +11,7 @@ import logging
 import os
 from typing import Any
 
+from _deadline import boto_config
 from _reservation_state import ActiveReservationStatus, ReservationStateError
 
 _MISSING_TABLE_MSG = "Unable to verify account usage. Please try again later."
@@ -44,7 +45,7 @@ def _read_job(job_id: str) -> dict[str, Any] | None:
     import boto3
 
     return (
-        boto3.resource("dynamodb", region_name=_AWS_REGION)
+        boto3.resource("dynamodb", region_name=_AWS_REGION, config=boto_config())
         .Table(_JOBS_TABLE)
         .get_item(Key={"job_id": job_id}, ConsistentRead=True)
         .get("Item")
@@ -60,7 +61,7 @@ def _convert_reservation(user_id: str, job_id: str) -> None:
         return
     if not _USAGE_TABLE:
         raise ReservationStateError(_MISSING_TABLE_MSG)
-    client = boto3.client("dynamodb", region_name=_AWS_REGION)
+    client = boto3.client("dynamodb", region_name=_AWS_REGION, config=boto_config())
     try:
         client.transact_write_items(
             TransactItems=[
@@ -122,7 +123,7 @@ def _release_reservation(user_id: str, job_id: str, from_status: ActiveReservati
         return
     if not _USAGE_TABLE:
         raise ReservationStateError(_MISSING_TABLE_MSG)
-    client = boto3.client("dynamodb", region_name=_AWS_REGION)
+    client = boto3.client("dynamodb", region_name=_AWS_REGION, config=boto_config())
     try:
         client.transact_write_items(
             TransactItems=[

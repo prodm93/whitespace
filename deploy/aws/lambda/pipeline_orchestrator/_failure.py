@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from _budget import SHORT_FLOOR_SECONDS, run_sync_unit
 from _job_state import _set_status
 from _reservation_ops import _cleanup_reservation
 from _reservation_state import ReservationMode, _expire_reservation_lease
@@ -28,24 +29,30 @@ def handle_reservation_error(
     if ownership_verified:
         if owned_expired:
             try:
-                context.step(
-                    (lambda _, uid=user_id, jid=job_id: _cleanup_reservation(uid, jid)),
-                    name="cleanup_expired_reservation",
+                run_sync_unit(
+                    context,
+                    "cleanup_expired_reservation",
+                    lambda uid=user_id, jid=job_id: _cleanup_reservation(uid, jid),
+                    floor=SHORT_FLOOR_SECONDS,
                 )
             except Exception as cleanup_exc:
                 logger.error("Expired reservation cleanup failed for %s: %s", job_id, cleanup_exc)
         elif reservation_mode == "required" and not reservation_done:
             try:
-                context.step(
-                    (lambda _, jid=job_id, uid=user_id: _expire_reservation_lease(jid, uid)),
-                    name="expire_lease",
+                run_sync_unit(
+                    context,
+                    "expire_lease",
+                    lambda jid=job_id, uid=user_id: _expire_reservation_lease(jid, uid),
+                    floor=SHORT_FLOOR_SECONDS,
                 )
             except Exception:
                 logger.error("Failed to expire lease for %s", job_id)
         try:
-            context.step(
-                (lambda _, e=error: _set_status(job_id, "failed", error=str(e))),
-                name="status_failed",
+            run_sync_unit(
+                context,
+                "status_failed",
+                lambda e=error: _set_status(job_id, "failed", error=str(e)),
+                floor=SHORT_FLOOR_SECONDS,
             )
         except Exception:
             logger.error("Failed to write failed status for %s", job_id)
@@ -64,25 +71,31 @@ def handle_failure(
     """Give the run slot back for a job that failed, then write it as failed."""
     if ownership_verified and not reservation_done:
         try:
-            context.step(
-                (lambda _, uid=user_id, jid=job_id: _cleanup_reservation(uid, jid)),
-                name="cleanup_reservation",
+            run_sync_unit(
+                context,
+                "cleanup_reservation",
+                lambda uid=user_id, jid=job_id: _cleanup_reservation(uid, jid),
+                floor=SHORT_FLOOR_SECONDS,
             )
         except Exception as cleanup_exc:
             logger.error("Reservation cleanup failed for %s: %s", job_id, cleanup_exc)
             if reservation_mode == "required":
                 try:
-                    context.step(
-                        (lambda _, jid=job_id, uid=user_id: _expire_reservation_lease(jid, uid)),
-                        name="expire_lease",
+                    run_sync_unit(
+                        context,
+                        "expire_lease",
+                        lambda jid=job_id, uid=user_id: _expire_reservation_lease(jid, uid),
+                        floor=SHORT_FLOOR_SECONDS,
                     )
                 except Exception:
                     logger.error("Failed to expire lease for %s", job_id)
     if ownership_verified:
         try:
-            context.step(
-                (lambda _, e=error: _set_status(job_id, "failed", error=str(e))),
-                name="status_failed",
+            run_sync_unit(
+                context,
+                "status_failed",
+                lambda e=error: _set_status(job_id, "failed", error=str(e)),
+                floor=SHORT_FLOOR_SECONDS,
             )
         except Exception:
             logger.error("Failed to write failed status for %s", job_id)
