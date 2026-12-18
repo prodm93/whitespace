@@ -44,6 +44,20 @@ CVE-2026-119374 exp:2027-02-07
 # https://security-tracker.debian.org/tracker/CVE-2026-119379
 CVE-2026-119379 exp:2027-02-07
 
+# libsqlite3-0 3.46.1-7+deb13u2: command injection in the sqlite3 CLI shell's
+# .recover command when processing a crafted database schema containing dot
+# commands. Our container neither installs nor invokes the sqlite3 CLI or
+# .recover and accepts no untrusted SQLite uploads. No Debian stable fix.
+# https://security-tracker.debian.org/tracker/CVE-2026-119586
+CVE-2026-119586 exp:2027-02-07
+
+# dpkg 1.22.22: directory traversal in dpkg-source when unpacking 3.0 (quilt)
+# source packages with attacker-controlled symlinks in .pc/. Our container
+# does not install dpkg-source or unpack Debian source packages. Fixed in
+# dpkg 1.23.12 (unstable/testing); no Debian 13 stable fix.
+# https://security-tracker.debian.org/tracker/CVE-2026-91094
+CVE-2026-91094 exp:2027-02-07
+
 # util-linux family 2.41.5-0+deb13u1: four local privilege-escalation
 # paths in mount(8), libmount and nsenter. The image does not create or
 # admit an unprivileged local user, define user-mountable /etc/fstab entries,
