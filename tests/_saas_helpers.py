@@ -5,47 +5,16 @@ from __future__ import annotations
 import sys
 import time
 import types
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
+from _durable_fakes import FakeDurableContext as FakeDurableContext
+from _durable_fakes import install_sdk_stubs
+
 from whitespace.schemas.gap import UnmetNeed
 from whitespace.schemas.idea import IdeationProposal
 from whitespace.schemas.profile import ProfessionalProfile
-
-# --- SDK stub (must precede handler imports) ---
-
-_sdk = types.ModuleType("aws_durable_execution_sdk_python")
-
-
-@dataclass
-class _FakeStepContext:
-    name: str = ""
-
-
-@dataclass
-class FakeDurableContext:
-    """Records step calls; raises on wait_for_callback."""
-
-    _journal: dict[str, Any] = field(default_factory=dict)
-    step_calls: list[str] = field(default_factory=list)
-
-    def step(self, fn: Any, *, name: str) -> Any:
-        self.step_calls.append(name)
-        if name in self._journal:
-            return self._journal[name]
-        result = fn(_FakeStepContext(name=name))
-        self._journal[name] = result
-        return result
-
-    def wait_for_callback(self, *_a: Any, **_kw: Any) -> None:
-        raise AssertionError("wait_for_callback must not be called")
-
-
-_sdk.DurableContext = FakeDurableContext
-_sdk.durable_execution = lambda fn: fn
-sys.modules["aws_durable_execution_sdk_python"] = _sdk
 
 _HANDLER_DIR = str(
     Path(__file__).parent.parent / "deploy" / "aws" / "lambda" / "pipeline_orchestrator"
@@ -130,6 +99,7 @@ class FakeStore:
 
 def install_runtime(monkeypatch: Any, pipeline: Any, store: Any, request: Any) -> None:
     """Point the pipeline function's runtime at fakes; nothing connects or reads ``.env``."""
+    install_sdk_stubs(monkeypatch)
     import _runtime
     from _runtime_helpers import FakeShared
 
@@ -148,6 +118,7 @@ def install_runtime(monkeypatch: Any, pipeline: Any, store: Any, request: Any) -
     for name in ("_shared", "_run", "_store", "_owner", "_loop"):
         monkeypatch.setattr(_runtime, name, None)
     monkeypatch.setattr(_runtime, "_reopen_for", None)
+    monkeypatch.setattr(_runtime, "_pending_opener", None)
     monkeypatch.setattr(_runtime, "_kept_tasks", set())
 
     def _close_test_loop() -> None:

@@ -114,6 +114,12 @@
 - name: new-profile-documents-never-use-an-older-profile
   tier: high
   protects: New profile documents are analysed with an older stored or held profile, with no sign of it.
+- name: no-saas-step-runs-into-the-end-of-its-invocation
+  tier: high
+  protects: A SaaS step starts work with less time left than it needs, runs into the end of its invocation and is run again without end.
+- name: a-wait-that-ends-at-once-starts-no-short-work
+  tier: high
+  protects: A handover wait that ends at once lets a step start work with too little time left.
 - name: interrupted-close-finishes-the-cleanup
   tier: high
   protects: An interrupted close skips the rest of the cleanup and leaves clients open.
