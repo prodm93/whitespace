@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
@@ -19,6 +20,7 @@ _SAMPLE_CHARS = 2000
 
 
 class IngestState(TypedDict):
+    run_id: str
     doc_paths: list[str]
     documents: list[NormalisedDocument]
     ontology: OntologyDefinition
@@ -55,8 +57,13 @@ class IngestGraph:
         self,
         doc_paths: list[str],
         documents: list[NormalisedDocument] | None = None,
+        *,
+        run_id: str | None = None,
     ) -> IngestResult:
-        """Execute the full ingest pipeline and return the result."""
+        """Execute the full ingest pipeline and return the result.
+
+        With no ``run_id``, the build items are tagged under a new one.
+        """
         documents = documents or []
         logger.info(
             "IngestGraph: starting with %d files, %d research documents",
@@ -64,6 +71,7 @@ class IngestGraph:
             len(documents),
         )
         initial_state: IngestState = {
+            "run_id": run_id or str(uuid.uuid4()),
             "doc_paths": doc_paths,
             "documents": documents,
             "ontology": OntologyDefinition(),
@@ -73,18 +81,48 @@ class IngestGraph:
         result: IngestResult = final_state["ingest_result"]
         return result
 
-    async def _run_ontology(self, state: IngestState) -> dict[str, Any]:
+    async def infer_ontology(
+        self, doc_paths: list[str], documents: list[NormalisedDocument]
+    ) -> OntologyDefinition:
+        """Infer the entity and edge types from samples of the files and research documents."""
         extra = [
-            (doc.source_name, f"{doc.title}\n{doc.content}"[:_SAMPLE_CHARS])
-            for doc in state["documents"]
+            (doc.source_name, f"{doc.title}\n{doc.content}"[:_SAMPLE_CHARS]) for doc in documents
         ]
-        ontology = await self._ontology_agent.run(state["doc_paths"], extra_samples=extra)
-        return {"ontology": ontology}
+        return await self._ontology_agent.run(doc_paths, extra_samples=extra)
+
+    async def build(
+        self,
+        doc_paths: list[str],
+        documents: list[NormalisedDocument],
+        ontology: OntologyDefinition,
+        *,
+        run_id: str,
+        start: int = 0,
+        stop: int | None = None,
+        seconds: float | None = None,
+    ) -> IngestResult:
+        """Add the build items ``start`` to ``stop`` (files, then research documents)."""
+        return await self._graph_agent.run(
+            doc_paths,
+            ontology,
+            documents=documents,
+            run_id=run_id,
+            start=start,
+            stop=stop,
+            seconds=seconds,
+        )
+
+    def item_names(self, doc_paths: list[str], documents: list[NormalisedDocument]) -> list[str]:
+        return self._graph_agent.item_names(doc_paths, documents)
+
+    async def clean_run_duplicates(self, run_id: str, item_count: int) -> None:
+        await self._graph_agent.clean_run_duplicates(run_id, item_count)
+
+    async def _run_ontology(self, state: IngestState) -> dict[str, Any]:
+        return {"ontology": await self.infer_ontology(state["doc_paths"], state["documents"])}
 
     async def _run_graph_build(self, state: IngestState) -> dict[str, Any]:
-        result = await self._graph_agent.run(
-            state["doc_paths"],
-            state["ontology"],
-            documents=state["documents"],
+        result = await self.build(
+            state["doc_paths"], state["documents"], state["ontology"], run_id=state["run_id"]
         )
         return {"ingest_result": result}

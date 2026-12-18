@@ -118,6 +118,9 @@
   tier: high
   protects: An interrupted close skips the rest of the cleanup and leaves clients open.
 
+- name: interrupted-build-item-added-once
+  tier: medium
+  protects: A build item whose step was cut is added to the graph twice, or is left out when the step runs again.
 - name: repeated-save-stores-once
   tier: medium
   protects: A repeated save leaves more than one run, or more than one row for a rejection or a finding, or two different ones overwrite each other.

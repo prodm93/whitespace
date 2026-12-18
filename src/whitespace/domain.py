@@ -36,6 +36,10 @@ class IngestResult(BaseModel):
         default_factory=list,
         description="Basenames of documents that failed ingestion",
     )
+    pending: list[int] = Field(
+        default_factory=list,
+        description="Indexes of build items that a cut group left for later",
+    )
     source_types: list[str] = Field(
         default_factory=list,
         description="Distinct source types ingested (api, web, pdf, etc.)",

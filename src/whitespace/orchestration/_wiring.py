@@ -115,7 +115,7 @@ def build_run_pipeline(
     graph_tools = GraphTools(graphiti, neo4j)
 
     ontology_agent = OntologyAgent(config, router, loader)
-    graph_agent = GraphAgent(config, graphiti, loader)
+    graph_agent = GraphAgent(config, graphiti, loader, graph_tools.episodes)
     profile_agent = ProfileAgent(config, router, loader)
     planner = RetrievalPlannerAgent(router, PLAYBOOK)
     context_agent = ContextAgent(config, graph_tools, planner)

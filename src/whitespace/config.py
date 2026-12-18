@@ -42,6 +42,9 @@ class Config(BaseSettings):
     graphiti_embedding_model: str = "cohere.embed-english-v3"
     graphiti_rerank_model: str = "cohere.rerank-v3-5:0"
     graphiti_bedrock_max_tokens: int = 8192
+    # Graph build: 0 adds one item at a time; above 0, groups of that size in one bulk add.
+    graph_build_bulk_size: int = 0
+    graph_item_seconds: float = 600.0
 
     # SaaS-only: Clerk auth
     clerk_issuer: str = ""
