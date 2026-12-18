@@ -121,6 +121,9 @@
 - name: interrupted-build-item-added-once
   tier: medium
   protects: A build item whose step was cut is added to the graph twice, or is left out when the step runs again.
+- name: large-history-same-result-in-slices
+  tier: medium
+  protects: A large history embedded and filtered over several invocations gives another pool than one run in one go, or embeds a text twice.
 - name: repeated-save-stores-once
   tier: medium
   protects: A repeated save leaves more than one run, or more than one row for a rejection or a finding, or two different ones overwrite each other.
