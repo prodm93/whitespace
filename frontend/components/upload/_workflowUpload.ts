@@ -3,12 +3,11 @@ import { orchestrate, requestUploadUrl, uploadToS3 } from "@/lib/api";
 export function buildIntent(
   domain: string,
   keepFindings: boolean,
-  fresh = false,
 ): string {
-  const base =
+  return (
     `Profile and domain documents uploaded. Domain is '${domain}'. ` +
-    `keep_findings is ${keepFindings}. Run gap analysis.`;
-  return fresh ? `${base}, ignoring prior memory.` : base;
+    `keep_findings is ${keepFindings}. Run gap analysis.`
+  );
 }
 
 async function uploadFilesSequentially(

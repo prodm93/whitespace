@@ -52,7 +52,7 @@ export interface QuestionsResult {
 }
 
 export function useQuestions(
-  setNeeds: (n: UnmetNeed[]) => void,
+  setNeeds: (n: UnmetNeed[], runId: string) => void,
   setPhase: (p: Phase) => void,
   setJobId: (id: string) => void,
   onOtherResult: (result: JobResult) => void,
@@ -80,7 +80,7 @@ export function useQuestions(
       setQuestions(pending.questions);
       setQuestionsEditable(pending.editable);
       if (pending.stage === "ideation" && run.gap_run) {
-        setNeeds(run.gap_run.needs);
+        setNeeds(run.gap_run.needs, run.gap_run.run_id);
       }
       setPhase("questions");
     },

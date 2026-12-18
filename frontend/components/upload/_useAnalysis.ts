@@ -2,12 +2,11 @@ import { useCallback, useState } from "react";
 import type { IdeationProposal, OrchestrateResult, UnmetNeed } from "@/types";
 import type { JobResult } from "@/types";
 import { orchestrate } from "@/lib/api";
-import { buildIntent } from "./_workflowUpload";
 import type { Phase } from "./_workflowTypes";
 
 export interface AnalysisResult {
   needs: UnmetNeed[];
-  setNeeds: (n: UnmetNeed[]) => void;
+  setNeeds: (n: UnmetNeed[], runId: string) => void;
   proposals: IdeationProposal[];
   setProposals: (p: IdeationProposal[]) => void;
   blockedReason: string;
@@ -18,14 +17,18 @@ export interface AnalysisResult {
 }
 
 export function useAnalysis(
-  domain: string,
-  keepFindings: boolean,
   setPhase: (p: Phase) => void,
   setJobId: (id: string) => void,
   setError: (msg: string) => void,
   askQuestions: boolean,
 ): AnalysisResult {
-  const [needs, setNeeds] = useState<UnmetNeed[]>([]);
+  const [{ needs, gapRunId }, setRun] = useState({
+    needs: [] as UnmetNeed[],
+    gapRunId: "",
+  });
+  const setNeeds = useCallback((needs: UnmetNeed[], gapRunId: string) => {
+    setRun({ needs, gapRunId });
+  }, []);
   const [proposals, setProposals] = useState<IdeationProposal[]>([]);
   const [blockedReason, setBlockedReason] = useState("");
   const [ideateSubmitting, setIdeateSubmitting] = useState(false);
@@ -39,7 +42,12 @@ export function useAnalysis(
         return;
       }
       if (data.status === "awaiting_selection") {
-        setNeeds(data.needs);
+        if (!data.gap_run_id) {
+          setBlockedReason("Reload the saved run before selecting gaps.");
+          setPhase("blocked");
+          return;
+        }
+        setNeeds(data.needs, data.gap_run_id);
         setPhase("gap-results");
       } else if (data.status === "done" && data.proposals.length > 0) {
         setProposals(data.proposals);
@@ -52,7 +60,7 @@ export function useAnalysis(
         setPhase("blocked");
       }
     },
-    [setPhase],
+    [setPhase, setNeeds],
   );
 
   const handleIdeate = useCallback(
@@ -64,7 +72,7 @@ export function useAnalysis(
           selectedTitles,
           false,
           undefined,
-          { askQuestions },
+          { askQuestions, gapRunId },
         );
         setJobId(job.job_id);
         setPhase("orchestrating");
@@ -76,17 +84,17 @@ export function useAnalysis(
         setIdeateSubmitting(false);
       }
     },
-    [setJobId, setPhase, setError, askQuestions],
+    [setJobId, setPhase, setError, askQuestions, gapRunId],
   );
 
   const handleFreshStart = useCallback(async () => {
     try {
       const job = await orchestrate(
-        buildIntent(domain, keepFindings, true),
+        "Run gap analysis again with the saved profile and domain, ignoring prior memory.",
         [],
         true,
         undefined,
-        { askQuestions },
+        { askQuestions, gapRunId },
       );
       setJobId(job.job_id);
       setPhase("orchestrating");
@@ -95,7 +103,7 @@ export function useAnalysis(
         err instanceof Error ? err.message : "Failed to start fresh.",
       );
     }
-  }, [domain, keepFindings, setJobId, setPhase, setError, askQuestions]);
+  }, [setJobId, setPhase, setError, askQuestions, gapRunId]);
 
   return {
     needs,

@@ -54,7 +54,7 @@ export interface WorkflowActions {
   addDomain: (files: File[]) => void;
   removeDomain: (id: string) => void;
   handleBuild: () => Promise<void>;
-  handleIngestComplete: () => Promise<void>;
+  handleIngestComplete: (ingest: JobResult) => Promise<void>;
   handleOrchestrateComplete: (result: JobResult) => void;
   handleIdeate: (selectedTitles: string[]) => Promise<void>;
   handleFreshStart: () => Promise<void>;

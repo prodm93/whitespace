@@ -49,8 +49,26 @@ def handler(event: dict, context: object) -> dict:
     except (json.JSONDecodeError, TypeError):
         return _response(400, {"error": "Invalid JSON body"})
 
+    if not isinstance(body, dict):
+        return _response(400, {"error": "Expected a request object"})
+    keep_findings = body.get("keep_findings", False)
+    if not isinstance(keep_findings, bool):
+        return _response(400, {"error": "Expected a boolean for keep_findings"})
+    selected = body.get("selected_titles", [])
+    run_id = body.get("gap_run_id")
+    if not isinstance(selected, list) or not all(isinstance(t, str) for t in selected):
+        return _response(400, {"error": "Expected a list of selected titles"})
+    if selected and (not run_id or body.get("fresh_start")):
+        return _response(400, {"error": "Select gaps from a saved run before starting ideation"})
+    if run_id is not None and (
+        not isinstance(run_id, str)
+        or not run_id.strip()
+        or not (selected or body.get("fresh_start"))
+        or any(body.get(k) for k in ("profile_paths", "doc_paths", "domain"))
+    ):
+        return _response(400, {"error": "Invalid saved run request"})
     intent = body.get("intent", "")
-    if not intent:
+    if not isinstance(intent, str) or not intent:
         return _response(400, {"error": "intent is required"})
 
     from _paths import owned_keys
@@ -79,12 +97,17 @@ def handler(event: dict, context: object) -> dict:
             "payload": {
                 "intent": intent,
                 "user_id": user_id,
-                "selected_titles": body.get("selected_titles", []),
+                "selected_titles": selected,
+                "gap_run_id": run_id,
                 "fresh_start": bool(body.get("fresh_start", False)),
                 "profile_paths": body.get("profile_paths", []),
                 "doc_paths": body.get("doc_paths", []),
                 "domain": body.get("domain", ""),
-                "keep_findings": bool(body.get("keep_findings", False)),
+                **(
+                    {"keep_findings": keep_findings}
+                    if not run_id or "keep_findings" in body
+                    else {}
+                ),
             },
         }
         sqs = boto3.client("sqs", region_name=AWS_REGION)

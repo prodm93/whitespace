@@ -17,6 +17,7 @@ from whitespace.agents._orchestrator_question_actions import (
 )
 from whitespace.agents._orchestrator_session import (
     AnalysisSession,
+    _VersionedStateWriter,
 )
 from whitespace.agents._orchestrator_tool_defs import TOOL_DEFINITIONS
 from whitespace.agents._selection import SelectionRefusal, choose_needs, requested_titles
@@ -87,8 +88,12 @@ class OrchestratorActions:
         except Exception as exc:
             logger.exception("extract_profile: profile extraction failed")
             raise TerminalToolError(str(exc)) from exc
-        if self._state_writer is not None:
-            self._state_writer.set_profile(s.profile)
+        writer = self._state_writer
+        if writer is not None and (
+            not isinstance(writer, _VersionedStateWriter)
+            or s.profile_generation == writer.profile_generation
+        ):
+            writer.set_profile(s.profile)
         s.blocked_reason = None
         skills = len(s.profile.hard_skills)
         domains = len(s.profile.domain_knowledge)
@@ -106,7 +111,16 @@ class OrchestratorActions:
         s.keep_findings = keep_findings
         s.gap_requested = True
         if self._state_writer is not None:
-            self._state_writer.set_pending_ingest(domain, s.doc_paths, keep_findings)
+            if s.ingest_generation is not None and isinstance(
+                self._state_writer, _VersionedStateWriter
+            ):
+                updated = self._state_writer.stage_if_current(
+                    domain, s.doc_paths, keep_findings, s.ingest_generation
+                )
+                if updated is not None:
+                    s.ingest_generation = updated
+            else:
+                self._state_writer.set_pending_ingest(domain, s.doc_paths, keep_findings)
         s.blocked_reason = None
         return f"Staged: domain={domain!r}, keep_findings={keep_findings}."
 
@@ -133,6 +147,7 @@ class OrchestratorActions:
             s.blocked_reason = msg
             return msg
         try:
+            s.analysed_generation = s.ingest_generation
             stopped = await run_gap_stage(self._pipeline, s)
         except Exception as exc:
             logger.exception("run_gap_analysis: gap stage failed")

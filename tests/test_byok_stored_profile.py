@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _saas_helpers import _tc
 
 from whitespace.api.handlers import _run_orchestrator, register_handlers
 from whitespace.api.state import AppState
@@ -105,10 +106,10 @@ async def test_staged_profile_documents_keep_the_stored_profile_out(
     state.set_profile_paths(["uploads/new-cv.pdf"])
     pipeline = _Pipeline()
 
-    result = await _ideate(pipeline)
-
-    assert pipeline.ideated_with == []
-    assert result["reason"] == "Cannot run: no profile."
+    pipeline.router.replies = [_tc("run_gap_analysis"), _DONE]
+    result = await _run_orchestrator("fresh", {"fresh_start": True}, pipeline)  # type: ignore[arg-type]
+    assert result["status"] == "blocked"
+    assert result["reason"] == "Cannot run: no profile. Call extract_profile first."
 
 
 @pytest.mark.protects("new-profile-documents-never-use-an-older-profile")
@@ -126,3 +127,22 @@ async def test_an_ingest_of_profile_documents_drops_the_held_profile(
 
     assert pipeline.ideated_with == []
     assert result["reason"] == "Cannot run: no profile."
+
+
+@pytest.mark.parametrize("ready", [True, False])
+async def test_saved_selection_owns_its_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, ready: bool
+) -> None:
+    state = await _state(monkeypatch, tmp_path, _STORED)
+    state.set_profile_paths(["replacement.pdf"])
+    state.set_pending_ingest("B", ["replacement.pdf"], False)
+    replacement = ProfessionalProfile(hard_skills=["replacement"])
+    if ready:
+        state.set_profile(replacement)
+    pipeline = _Pipeline()
+    result = await _ideate(pipeline)
+    assert result["status"] == "done"
+    assert pipeline.ideated_with == [_STORED]
+    assert not state.is_ingest_consumed()
+    if ready:
+        assert state.get_profile() == replacement

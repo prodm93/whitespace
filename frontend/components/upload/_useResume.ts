@@ -12,7 +12,7 @@ interface ResumeResult {
 }
 
 export function useResume(
-  setNeeds: (n: UnmetNeed[]) => void,
+  setNeeds: (n: UnmetNeed[], runId: string) => void,
   setProposals: (p: IdeationProposal[]) => void,
   setPhase: (p: Phase) => void,
 ): ResumeResult {
@@ -27,7 +27,7 @@ export function useResume(
 
   const handleResume = useCallback(() => {
     if (!latestRuns?.gap_run) return;
-    setNeeds(latestRuns.gap_run.needs);
+    setNeeds(latestRuns.gap_run.needs, latestRuns.gap_run.run_id);
     if (latestRuns.idea_runs.length > 0) {
       setProposals(latestJobProposals(latestRuns.idea_runs));
       setPhase("ideation-results");

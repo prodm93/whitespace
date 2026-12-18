@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
+import type { JobResult } from "@/types";
 import { useCredentials } from "@/context/CredentialsContext";
 import { orchestrate, triggerIngest } from "@/lib/api";
 import type { WorkflowActions, WorkflowState } from "./_workflowTypes";
 import type { Phase } from "./_workflowTypes";
 import { buildIntent, submitSaaS } from "./_workflowUpload";
-import { supportedUpload, UNSUPPORTED_DOCUMENT } from "./_uploadFormats";
 import { useResume } from "./_useResume";
+import { supportedUpload, UNSUPPORTED_DOCUMENT } from "./_uploadFormats";
 import { useFileList } from "./_useFileList";
 import { useAnalysis } from "./_useAnalysis";
 import { useAskQuestions, useQuestions } from "./_useQuestions";
@@ -32,16 +33,10 @@ export function useWorkflow(): WorkflowState & WorkflowActions {
   const [jobId, setJobId] = useState("");
 
   const [askQuestions, setAskQuestions] = useAskQuestions();
-  const analysis = useAnalysis(
-    domain,
-    keepFindings,
-    setPhase,
-    setJobId,
-    setError,
-    askQuestions,
-  );
+  const analysis = useAnalysis(setPhase, setJobId, setError, askQuestions);
+  const { setNeeds, setProposals } = analysis;
   const questions = useQuestions(
-    analysis.setNeeds,
+    setNeeds,
     setPhase,
     setJobId,
     analysis.handleOrchestrateComplete,
@@ -51,7 +46,7 @@ export function useWorkflow(): WorkflowState & WorkflowActions {
     if (phase === "input") void refreshPending();
   }, [phase, refreshPending]);
   const { latestRuns, resumeDismissed, setResumeDismissed, handleResume } =
-    useResume(analysis.setNeeds, analysis.setProposals, setPhase);
+    useResume(setNeeds, setProposals, setPhase);
 
   const handleBuild = useCallback(async () => {
     setError("");
@@ -92,6 +87,8 @@ export function useWorkflow(): WorkflowState & WorkflowActions {
         setJobId(result.job_id);
         setPhase("ingesting");
       }
+      setNeeds([], "");
+      setProposals([]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -104,16 +101,18 @@ export function useWorkflow(): WorkflowState & WorkflowActions {
     domainFiles,
     keepFindings,
     credentials?.mode,
+    setNeeds,
+    setProposals,
   ]);
 
-  const handleIngestComplete = useCallback(async () => {
+  const handleIngestComplete = useCallback(async (ingest: JobResult) => {
     try {
       const job = await orchestrate(
         buildIntent(domain, keepFindings),
         [],
         false,
         undefined,
-        { askQuestions },
+        { askQuestions, ingestJobId: ingest.job_id },
       );
       setJobId(job.job_id);
       setPhase("orchestrating");

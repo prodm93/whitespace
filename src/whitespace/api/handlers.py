@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from whitespace.schemas.question import UserAnswer
+from whitespace.api._request_inputs import StagedInputs, bind_request
 
 if TYPE_CHECKING:
     from whitespace.orchestration.pipeline import Pipeline
@@ -16,6 +16,42 @@ logger = logging.getLogger(__name__)
 KEYS_NOT_SAVED = "Your new keys could not be saved. Enter them again."
 
 
+def _blocked(reason: str) -> dict[str, Any]:
+    return {
+        "status": "blocked",
+        "reason": reason,
+        "needs": [],
+        "proposals": [],
+        "questions": [],
+        "stage": "",
+    }
+
+
+def _unbound_upload(payload: dict[str, Any]) -> bool:
+    from whitespace.api.state import app_state
+
+    return (
+        app_state.ingest_job_id is not None
+        and payload.get("ingest_job_id") is None
+        and not payload.get("selected_titles")
+        and not payload.get("question_answers")
+        and not payload.get("gap_run_id")
+    )
+
+
+def _upload_refusal(payload: dict[str, Any]) -> str | None:
+    from whitespace.api.state import app_state
+
+    upload = payload.get("ingest_job_id")
+    if upload is not None and upload != app_state.ingest_job_id:
+        return "These uploads have been replaced. Upload the documents again."
+    if _unbound_upload(payload) and (
+        not app_state.is_ingest_consumed() or payload.get("fresh_start")
+    ):
+        return "Specify the upload job to analyse. Upload the documents again."
+    return None
+
+
 def register_handlers(queue: LocalAsyncQueue) -> None:
     from whitespace.api.state import CredentialsNotSet, app_state
 
@@ -23,11 +59,12 @@ def register_handlers(queue: LocalAsyncQueue) -> None:
         profile_paths: list[str] = payload.get("profile_paths", [])
         domain_paths: list[str] = payload.get("domain_paths", [])
 
+        app_state.ingest_job_id = job_id
         if profile_paths:
             app_state.clear_profile()
-        app_state.set_profile_paths(profile_paths)
+            app_state.set_profile_paths(profile_paths)
 
-        all_paths = profile_paths + domain_paths
+        all_paths = app_state.get_profile_paths() + domain_paths
         domain = ", ".join(payload.get("domain_keywords", []))
         app_state.set_pending_ingest(
             domain,
@@ -37,15 +74,10 @@ def register_handlers(queue: LocalAsyncQueue) -> None:
         return {"documents_staged": len(all_paths)}
 
     async def handle_orchestrate(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        if reason := _upload_refusal(payload):
+            return _blocked(reason)
         if app_state.credentials_error() is not None:
-            return {
-                "status": "blocked",
-                "reason": KEYS_NOT_SAVED,
-                "needs": [],
-                "proposals": [],
-                "questions": [],
-                "stage": "",
-            }
+            return _blocked(KEYS_NOT_SAVED)
         try:
             async with app_state.use_pipeline() as pipeline:
                 return await _run_orchestrator(job_id, payload, pipeline)
@@ -56,58 +88,36 @@ def register_handlers(queue: LocalAsyncQueue) -> None:
     queue.register_handler("orchestrate", handle_orchestrate)
 
 
-def answers_from_payload(raw: list[dict[str, Any]] | None) -> list[UserAnswer] | None:
-    """The submitted answers; ``None`` means no submission. A blank answer is skipped."""
-    if raw is None:
-        return None
-    answers: list[UserAnswer] = []
-    for entry in raw:
-        answer = str(entry.get("answer") or "")
-        if entry.get("skipped") or not answer.strip():
-            answers.append(UserAnswer(question_id=str(entry["question_id"]), status="skipped"))
-        else:
-            answers.append(
-                UserAnswer(question_id=str(entry["question_id"]), status="answered", answer=answer)
-            )
-    return answers
-
-
 async def _run_orchestrator(
     job_id: str, payload: dict[str, Any], pipeline: Pipeline
 ) -> dict[str, Any]:
     from whitespace.agents._orchestrator_actions import OrchestratorActions
-    from whitespace.agents._orchestrator_session import AnalysisSession
     from whitespace.agents.orchestrator_agent import OrchestratorAgent
-    from whitespace.api.state import ProfileNotReady, app_state
+    from whitespace.api.state import app_state
 
-    try:
-        profile = app_state.get_profile()
-    except ProfileNotReady:
-        profile = None
-    domain, doc_paths, keep_findings = app_state.get_pending_ingest()
+    if reason := _upload_refusal(payload):
+        return _blocked(reason)
+    staged = StagedInputs.capture(app_state, query_only=_unbound_upload(payload))
     store = app_state.get_store()
     gap_run = await store.get_latest_gap_run() if store is not None else None
-    profile_paths = app_state.get_profile_paths()
-    if profile is None and not profile_paths and gap_run is not None:
-        profile = gap_run.profile
-    session = AnalysisSession(
-        profile=profile,
-        profile_paths=profile_paths,
-        domain=domain,
-        doc_paths=doc_paths,
-        keep_findings=keep_findings,
-        run_id=job_id,
-        gap_run_id=gap_run.run_id if gap_run is not None else "",
-        fresh_start=bool(payload.get("fresh_start", False)),
-        needs=list(gap_run.needs) if gap_run is not None else [],
-        user_selected_titles=list(payload.get("selected_titles", [])),
-        ask_questions=payload.get("ask_questions") is not False,
-        question_answers=answers_from_payload(payload.get("question_answers")),
-    )
+    session = bind_request(job_id, payload, staged, gap_run)
+    if isinstance(session, str):
+        return _blocked(session)
     result = await OrchestratorAgent(pipeline.router).run(
         payload.get("intent", ""),
-        OrchestratorActions(pipeline, session, state_writer=app_state),
+        OrchestratorActions(
+            pipeline,
+            session,
+            state_writer=app_state if session.ingest_generation is not None else None,
+        ),
     )
+    if session.pending_stage == "gap":
+        app_state.record_paused_ingest(session.analysed_generation)
+    elif session.gap_analysis_ran and not session.pending_questions:
+        if session.answers_applied:
+            app_state.mark_paused_ingest_consumed(session.gap_run_id)
+        elif session.analysed_generation is not None:
+            app_state.mark_ingest_consumed(session.analysed_generation, job_id)
     identity = {"gap_run_id": session.gap_run_id} if result.status == "awaiting_selection" else {}
     return {
         **identity,
