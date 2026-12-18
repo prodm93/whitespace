@@ -46,6 +46,9 @@ _REMOVED_VARIABLES = (
 )
 
 
+_ORIG_MAKE_API_CALL = botocore.client.BaseClient._make_api_call
+
+
 def _refuse_aws_call(*_args: Any, **_kwargs: Any) -> Any:
     raise AssertionError("A test reached a real AWS call")
 
@@ -70,6 +73,9 @@ def _no_real_services(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("AWS_CONFIG_FILE", missing)
     monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
     monkeypatch.setattr(botocore.client.BaseClient, "_make_api_call", _refuse_aws_call)
+    handler_dir = str(_ROOT / "deploy" / "aws" / "lambda" / "pipeline_orchestrator")
+    if handler_dir not in sys.path:
+        sys.path.insert(0, handler_dir)
 
 
 _PASSED_PER_ITEM: Counter[str] = Counter()

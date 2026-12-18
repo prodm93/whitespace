@@ -8,7 +8,8 @@ COPY src/ src/
 RUN pip install --no-cache-dir ".[saas]"
 RUN pip install --no-cache-dir \
     "aws-durable-execution-sdk-python>=1.3,<2" \
-    "awslambdaric>=4,<5"
+    "awslambdaric>=4,<5" \
+    "urllib3==2.8.1"
 
 FROM python:3.11-slim
 
@@ -24,6 +25,9 @@ COPY deploy/aws/lambda/pipeline_orchestrator/handler.py \
      deploy/aws/lambda/pipeline_orchestrator/_job_state.py \
      deploy/aws/lambda/pipeline_orchestrator/_reservation_state.py \
      deploy/aws/lambda/pipeline_orchestrator/_gap_step.py \
+     deploy/aws/lambda/pipeline_orchestrator/_deadline.py \
+     deploy/aws/lambda/pipeline_orchestrator/_http_abort.py \
+     deploy/aws/lambda/pipeline_orchestrator/_socket_cleanup.py \
      deploy/aws/lambda/pipeline_orchestrator/_reservation_ops.py \
      deploy/aws/lambda/pipeline_orchestrator/_dispatch.py \
      deploy/aws/lambda/pipeline_orchestrator/_connection.py \
