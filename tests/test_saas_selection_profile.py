@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from _saas_helpers import (
@@ -15,6 +15,7 @@ from _saas_helpers import (
     FakeRouter,
     FakeStore,
     _evt,
+    _handler_boto3,
     _need,
     _profile,
     _tc,
@@ -59,7 +60,7 @@ def _run(monkeypatch: Any, request: Any, steps: list[dict[str, Any]], **event: A
     local = AsyncMock(side_effect=lambda paths, _owner, **_kw: paths)
     monkeypatch.setattr(_actions, "localise_paths", local)
     monkeypatch.setattr(_gap_actions, "localise_paths", local)
-    monkeypatch.setitem(sys.modules, "boto3", MagicMock())
+    monkeypatch.setitem(sys.modules, "boto3", _handler_boto3())
     monkeypatch.setattr(handler, "_validate_and_start", lambda _jid, _uid: "not_required")
     result = handler.handler(_evt("j2", "Go on", user_id="u1", **event), FakeDurableContext())
     return result, pipeline

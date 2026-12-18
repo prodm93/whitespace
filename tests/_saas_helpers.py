@@ -160,6 +160,7 @@ _DONE: dict[str, Any] = {
 
 def _handler_boto3(*, with_reservation: bool = False) -> MagicMock:
     fb = MagicMock()
+    fb.client.return_value.head_object.return_value = {"ContentLength": 10, "ETag": '"test-etag"'}
     if with_reservation:
         fb.resource.return_value.Table.return_value.get_item.return_value = {
             "Item": {

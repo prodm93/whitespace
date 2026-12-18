@@ -6,7 +6,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from _saas_helpers import (
@@ -90,7 +90,7 @@ def test_request2_rehydrates_without_rerunning(
             _DONE,
         ]
     )
-    fb = MagicMock()
+    fb = _handler_boto3()
     monkeypatch.setitem(sys.modules, "boto3", fb)
     monkeypatch.setattr(handler, "_validate_and_start", lambda _jid, _uid: "not_required")
     ctx = FakeDurableContext()
@@ -113,7 +113,7 @@ def test_request2_rehydrates_without_rerunning(
 def test_crash_writes_failed_status(monkeypatch: Any) -> None:
     import handler
 
-    fb = MagicMock()
+    fb = _handler_boto3()
     monkeypatch.setitem(sys.modules, "boto3", fb)
     monkeypatch.setattr(handler, "_validate_and_start", lambda _jid, _uid: "not_required")
 

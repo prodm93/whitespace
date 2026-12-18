@@ -120,3 +120,36 @@ async def test_localise_paths_prunes_stale_files_from_prior_jobs(
     await _uploads.localise_paths([key], "u1")
 
     assert not stale_file.exists()
+
+
+def test_split_profile_and_domain_uploads_over_limit_fail_before_extract_profile(
+    monkeypatch: Any, request: Any, tmp_path: Path
+) -> None:
+    import _failure
+    import _uploads
+    import handler
+    from _saas_helpers import FakeDurableContext, FakePipeline, FakeStore, _evt, install_runtime
+
+    p_key, d_key = "uploads/u1/profile.pdf", "uploads/u1/domain.pdf"
+    s3 = _mock_s3(monkeypatch, {p_key: 1500 * _MIB, d_key: 1500 * _MIB})
+    monkeypatch.setattr(_uploads, "_TMP_ROOT", str(tmp_path))
+    install_runtime(monkeypatch, FakePipeline(), FakeStore(), request)
+    open_run = MagicMock()
+    cleanup = MagicMock()
+    set_status = MagicMock()
+    monkeypatch.setattr(handler, "open_run", open_run)
+    monkeypatch.setattr(handler, "_validate_and_start", lambda _jid, _uid: "required")
+    monkeypatch.setattr(handler, "_validate_usage_config", lambda: None)
+    monkeypatch.setattr(_failure, "_cleanup_reservation", cleanup)
+    monkeypatch.setattr(_failure, "_set_status", set_status)
+    ctx = FakeDurableContext()
+
+    with pytest.raises(_uploads.UploadSizeLimitError, match="storage limit"):
+        handler.handler(
+            _evt("j-big", "Run", user_id="u1", profile_paths=[p_key], doc_paths=[d_key]), ctx
+        )
+
+    open_run.assert_not_called()
+    assert s3.get_object.call_count == 0
+    assert "extract_profile" not in ctx.step_calls
+    cleanup.assert_called_once_with("u1", "j-big")

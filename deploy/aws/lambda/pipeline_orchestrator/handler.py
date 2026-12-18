@@ -12,7 +12,7 @@ from typing import Any
 
 from _actions import _rehydrate
 from _artifacts import publish_and_bound
-from _budget import run_sync_unit
+from _budget import SLICE_FLOOR_SECONDS, run_sync_unit
 from _dispatch import dispatch_tool
 from _failure import handle_failure, handle_reservation_error
 from _job_state import _publish
@@ -25,7 +25,7 @@ from _reservation_state import (
     _validate_and_start,
 )
 from _runtime import finish_run, open_run, run
-from _uploads import UploadPathError, owned_keys
+from _uploads import UploadPathError, check_upload_sizes, owned_keys, upload_keys
 from aws_durable_execution_sdk_python import DurableContext, durable_execution
 
 from whitespace.agents.orchestrator_agent import _SYSTEM_PROMPT
@@ -53,9 +53,10 @@ def handler(event: dict, context: DurableContext) -> dict:
         if not user_id:
             raise ReservationStateError(_USER_FACING_ERROR)
 
-        start_outcome = context.step(
-            (lambda _, jid=job_id, uid=user_id: _validate_and_start(jid, uid)),
-            name="validate_and_start",
+        start_outcome = run_sync_unit(
+            context,
+            "validate_and_start",
+            lambda jid=job_id, uid=user_id: _validate_and_start(jid, uid),
         )
         ownership_verified = True
         if start_outcome == "owned_expired":
@@ -64,11 +65,23 @@ def handler(event: dict, context: DurableContext) -> dict:
         reservation_mode = start_outcome
 
         if reservation_mode == "required":
-            context.step(lambda _: _validate_usage_config(), name="validate_usage_config")
+            run_sync_unit(context, "validate_usage_config", _validate_usage_config)
 
         for field in ("profile_paths", "doc_paths"):
             if not owned_keys(payload.get(field, []), user_id):
                 raise UploadPathError("Invalid upload path")
+
+        combined_uploads = upload_keys(payload)
+        upload_manifest: dict[str, dict[str, Any]] = {}
+        if combined_uploads:
+            checked = run_sync_unit(
+                context,
+                "check_upload_sizes",
+                lambda keys=combined_uploads, uid=user_id: check_upload_sizes(keys, uid),
+                floor=SLICE_FLOOR_SECONDS,
+            )
+            if isinstance(checked, dict):
+                upload_manifest = dict(checked.get("objects", {}))
 
         run(open_run(user_id))
         prior: dict[str, Any] = context.step(
@@ -81,6 +94,7 @@ def handler(event: dict, context: DurableContext) -> dict:
             "profile_paths": list(payload.get("profile_paths", [])),
             "domain": prior.get("domain", "") or payload.get("domain", ""),
             "doc_paths": list(payload.get("doc_paths", [])),
+            "upload_manifest": upload_manifest,
             "keep_findings": bool(payload.get("keep_findings", False)),
             "needs": list(prior.get("needs", [])),
             "gap_run_id": prior.get("gap_run_id", ""),

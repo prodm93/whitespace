@@ -116,10 +116,47 @@ def test_unlimited_bypass_skips_reservation(monkeypatch: Any, pipeline: FakePipe
         ]
     )
     monkeypatch.setattr(_reservation_state, "_JOBS_TABLE", "j")
-    fb = MagicMock()
+    fb = _handler_boto3()
     monkeypatch.setitem(sys.modules, "boto3", fb)
     monkeypatch.setattr(handler, "_validate_and_start", lambda _jid, _uid: "not_required")
     ctx = FakeDurableContext()
     handler.handler(_evt("j6", "Run gaps", user_id="u1", profile_paths=["uploads/u1/cv.pdf"]), ctx)
     assert "validate_and_start" in ctx.step_calls
     assert "convert_reservation" not in ctx.step_calls
+
+
+def test_complete_identifier_failure_releases_reservation_and_fails_job(
+    monkeypatch: Any, pipeline: FakePipeline
+) -> None:
+    import _failure
+    import _reservation_state
+    import handler
+
+    from whitespace.orchestration._council_common import AllCouncilMembersFailedError
+
+    async def _fail_identify(*_a: Any, **_kw: Any) -> Any:
+        raise AllCouncilMembersFailedError("GapCouncilGraph: all 3 members failed")
+
+    monkeypatch.setattr(pipeline.gap_stages, "identify", _fail_identify)
+    pipeline.router = FakeRouter(
+        [
+            _tc("get_status"),
+            _tc("extract_profile"),
+            _tc("stage", {"domain": "robotics"}),
+            _tc("run_gap_analysis"),
+            _DONE,
+        ]
+    )
+    monkeypatch.setattr(_reservation_state, "_JOBS_TABLE", "j")
+    cleanup = MagicMock()
+    monkeypatch.setattr(_failure, "_cleanup_reservation", cleanup)
+    monkeypatch.setitem(sys.modules, "boto3", _handler_boto3(with_reservation=True))
+    ctx = FakeDurableContext()
+
+    with pytest.raises(AllCouncilMembersFailedError):
+        handler.handler(
+            _evt("j7", "Run gaps", user_id="u1", profile_paths=["uploads/u1/cv.pdf"]), ctx
+        )
+
+    assert "convert_reservation" not in ctx.step_calls
+    cleanup.assert_called_once_with("u1", "j7")

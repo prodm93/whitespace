@@ -108,7 +108,7 @@ def test_a_job_that_names_a_foreign_upload_fails_before_the_run_opens(
     assert not [c for c in set_status.call_args_list if "completed" in c.args]
     assert not [n for n in ctx.step_calls if n.startswith("decide-")]
     assert "extract_profile" not in ctx.step_calls
-    assert "gap_analysis" not in ctx.step_calls
+    assert "gap_prepare" not in ctx.step_calls
     open_run.assert_not_called()
     assert factory.built == []
 
