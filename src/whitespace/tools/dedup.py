@@ -9,43 +9,104 @@ expensive judgment stays with the council critics.
 from __future__ import annotations
 
 import logging
-import math
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
 
 from whitespace.graph.graphiti_client import GraphitiClient
 from whitespace.schemas.research import RawFinding
+from whitespace.tools._dedup_slices import _cosine, dedup_scan
+from whitespace.tools._vector_cache import VectorCache
 
 logger = logging.getLogger(__name__)
 
 _SIMILARITY_THRESHOLD = 0.90
-_EMBED_CHARS = 512
+EMBED_CHARS = 512
+_MAX_MISSES = 200
+
+
+class MissingVectorsError(Exception):
+    """More texts are missing from the vector cache than one call may embed."""
 
 
 class SemanticDeduplicator:
-    """Drops near-duplicate findings using the Graphiti embedder."""
+    """Drops near-duplicate findings using the Graphiti embedder.
 
-    def __init__(self, graphiti: GraphitiClient, threshold: float = _SIMILARITY_THRESHOLD) -> None:
+    Inside ``cached(cache)`` every embedding is looked up in the cache first. At most
+    ``max_misses`` texts that are not in it are embedded in one call; more raise
+    ``MissingVectorsError`` and embed nothing, and each caller's own failure branch applies.
+    With ``embed_misses=False`` any text not in the cache raises it.
+    """
+
+    def __init__(
+        self,
+        graphiti: GraphitiClient,
+        threshold: float = _SIMILARITY_THRESHOLD,
+        max_misses: int = _MAX_MISSES,
+    ) -> None:
         self._graphiti = graphiti
         self._threshold = threshold
+        self._max_misses = max_misses
+        self._cache: VectorCache | None = None
+        self._embed_misses = True
+
+    @property
+    def embedder(self) -> Any:
+        return self._graphiti.graphiti.embedder
+
+    @property
+    def threshold(self) -> float:
+        return self._threshold
+
+    async def vectors(self, texts: list[str]) -> list[list[float]]:
+        """The vectors of ``texts`` in order, through the cache when one is set."""
+        return await self._embed(texts)
+
+    @contextmanager
+    def cached(self, cache: VectorCache | None, *, embed_misses: bool = True) -> Iterator[None]:
+        """Use ``cache`` for the calls inside the block, then put the old values back."""
+        previous = self._cache, self._embed_misses
+        self._cache, self._embed_misses = cache, embed_misses
+        try:
+            yield
+        finally:
+            self._cache, self._embed_misses = previous
+
+    async def _embed(self, texts: list[str]) -> list[list[float]]:
+        embedder = self.embedder
+        cache = self._cache
+        if cache is None:
+            vectors: list[list[float]] = await embedder.create_batch(texts)
+            if len(vectors) != len(texts):
+                raise ValueError(f"Embedder returned {len(vectors)} vectors for {len(texts)} texts")
+            return vectors
+        missing = list(dict.fromkeys(text for text in texts if cache.get(text) is None))
+        limit = self._max_misses if self._embed_misses else 0
+        if len(missing) > limit:
+            raise MissingVectorsError(
+                f"{len(missing)} texts are not in the vector cache; the limit is {limit}"
+            )
+        if missing:
+            made = await embedder.create_batch(missing)
+            if len(made) != len(missing):
+                raise ValueError(f"Embedder returned {len(made)} vectors for {len(missing)} texts")
+            for text, vector in zip(missing, made, strict=True):
+                cache.put(text, list(vector))
+        return [cache.get(text) or [] for text in texts]
 
     async def dedup(self, findings: list[RawFinding]) -> list[RawFinding]:
         if len(findings) < 2:
             return findings
 
-        unique, texts = _drop_exact(findings)
-        embedder = self._graphiti.graphiti.embedder
+        unique, texts = dedup_texts(findings)
         try:
-            vectors = await embedder.create_batch(texts)
+            vectors = await self._embed(texts)
         except Exception:
             logger.exception("SemanticDeduplicator: embedding failed; keeping all findings")
             return unique
 
-        kept: list[RawFinding] = []
-        kept_vectors: list[list[float]] = []
-        for finding, vector in zip(unique, vectors, strict=True):
-            if any(_cosine(vector, kv) >= self._threshold for kv in kept_vectors):
-                continue
-            kept.append(finding)
-            kept_vectors.append(vector)
+        indexes, _ = dedup_scan(vectors, self._threshold, [], 0)
+        kept = [unique[index] for index in indexes]
         logger.info(
             "SemanticDeduplicator: %d findings -> %d after dedup",
             len(findings),
@@ -61,9 +122,8 @@ class SemanticDeduplicator:
         """
         if not texts or not reference:
             return [0.0] * len(texts)
-        embedder = self._graphiti.graphiti.embedder
         try:
-            vectors = await embedder.create_batch([t[:_EMBED_CHARS] for t in texts + reference])
+            vectors = await self._embed([t[:EMBED_CHARS] for t in texts + reference])
         except Exception:
             logger.exception("SemanticDeduplicator: embedding failed; returning 0.0 scores")
             return [0.0] * len(texts)
@@ -80,9 +140,8 @@ class SemanticDeduplicator:
         """
         if not texts or not reference:
             return [(0.0, "")] * len(texts)
-        embedder = self._graphiti.graphiti.embedder
         try:
-            vectors = await embedder.create_batch([t[:_EMBED_CHARS] for t in texts + reference])
+            vectors = await self._embed([t[:EMBED_CHARS] for t in texts + reference])
         except Exception:
             logger.exception("SemanticDeduplicator: embedding failed; returning 0.0 scores")
             return [(0.0, "")] * len(texts)
@@ -103,29 +162,25 @@ class SemanticDeduplicator:
         """
         if not texts:
             return []
-        embedder = self._graphiti.graphiti.embedder
-        vectors = await embedder.create_batch([t[:_EMBED_CHARS] for t in texts])
+        vectors = await self._embed([t[:EMBED_CHARS] for t in texts])
         if len(vectors) != len(texts):
             raise ValueError(f"Embedder returned {len(vectors)} vectors for {len(texts)} texts")
         return [[_cosine(a, b) for b in vectors] for a in vectors]
 
 
-def _drop_exact(findings: list[RawFinding]) -> tuple[list[RawFinding], list[str]]:
-    """Cheap first pass: drop byte-identical texts before embedding."""
+def dedup_texts(findings: list[RawFinding]) -> tuple[list[RawFinding], list[str]]:
+    """Cheap first pass: drop byte-identical texts before embedding.
+
+    Returns the findings left and their texts, each cut to the characters that are embedded.
+    """
     unique: list[RawFinding] = []
     texts: list[str] = []
     seen: set[str] = set()
     for finding in findings:
-        text = f"{finding.title}\n{finding.content}"[:_EMBED_CHARS]
+        text = f"{finding.title}\n{finding.content}"[:EMBED_CHARS]
         if text in seen:
             continue
         seen.add(text)
         unique.append(finding)
         texts.append(text)
     return unique, texts
-
-
-def _cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b, strict=True))
-    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
-    return dot / norm if norm else 0.0
