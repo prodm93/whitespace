@@ -19,19 +19,38 @@ C = TypeVar("C", bound=CandidateLike)
 T = TypeVar("T")
 
 
+class AllCouncilMembersFailedError(RuntimeError):
+    """Every parallel member of a council phase failed with an exception."""
+
+
 async def collect_batches(
     roles: list[str],
     tasks: Sequence[Awaitable[T]],
     label: str,
+    *,
+    require_any: bool = False,
 ) -> list[tuple[str, T]]:
-    """Gather per-role tasks, dropping failures with a warning."""
+    """Gather per-role tasks, dropping individual failures with a warning.
+
+    Cancellation is always propagated. When ``require_any`` is true and every
+    scheduled role failed, raises ``AllCouncilMembersFailedError`` so complete
+    council failure is never mistaken for a legitimately empty result.
+    """
     raw = await asyncio.gather(*tasks, return_exceptions=True)
     batches: list[tuple[str, T]] = []
+    errors: list[BaseException] = []
     for role, outcome in zip(roles, raw, strict=True):
         if isinstance(outcome, BaseException):
+            if not isinstance(outcome, Exception):
+                raise outcome
             logger.warning("%s: %s failed: %s", label, role, outcome)
+            errors.append(outcome)
             continue
         batches.append((role, outcome))
+    if require_any and roles and not batches:
+        raise AllCouncilMembersFailedError(f"{label}: all {len(roles)} members failed") from errors[
+            0
+        ]
     return batches
 
 
@@ -58,7 +77,7 @@ async def run_targeted_revision(
 ) -> list[C]:
     """Re-invoke only the flagged originators, then swap revisions into the pool.
 
-    ``contexts`` maps each role to the evidence it revises against — its
+    ``contexts`` maps each role to the evidence it revises against; its
     own exploration findings for gap identifiers, the shared ideation
     context for ideators.
     """
@@ -119,7 +138,7 @@ def build_flag_evidence(flags: dict[str, str]) -> str:
 def resolve_final(report: CriticReport) -> CriticReport:
     """Resolve unresolved delegate_back verdicts once revision rounds are spent.
 
-    A pending candidate is kept if every score clears the bar, else killed —
+    A pending candidate is kept if every score clears the bar, else killed;
     per the migration spec's guard-trip rule.
     """
     assessments = []
