@@ -119,3 +119,28 @@ def test_no_stored_profile_and_no_upload_is_blocked(monkeypatch: Any, request: A
     assert pipeline.ideate_calls == 0
     assert result["status"] == "blocked"
     assert result["reason"] == "Cannot run: no profile."
+
+
+def test_a_new_upload_domain_overrides_the_stored_domain(monkeypatch: Any, request: Any) -> None:
+    steps = [_tc("get_status"), _tc("extract_profile"), _tc("run_gap_analysis")]
+
+    _, pipeline = _run(
+        monkeypatch,
+        request,
+        steps,
+        domain="energy",
+        profile_paths=["uploads/u1/new-cv.pdf"],
+        doc_paths=["uploads/u1/energy.pdf"],
+    )
+
+    assert pipeline.gap_stages.domains == ["energy"]
+
+
+def test_an_omitted_or_blank_domain_falls_back_to_the_stored_domain(
+    monkeypatch: Any, request: Any
+) -> None:
+    steps = [_tc("get_status"), _tc("run_gap_analysis")]
+
+    _, pipeline = _run(monkeypatch, request, steps, domain="   ", fresh_start=True)
+
+    assert pipeline.gap_stages.domains == ["robotics"]

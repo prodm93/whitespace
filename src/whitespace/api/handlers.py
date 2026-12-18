@@ -108,7 +108,9 @@ async def _run_orchestrator(
         payload.get("intent", ""),
         OrchestratorActions(pipeline, session, state_writer=app_state),
     )
+    identity = {"gap_run_id": session.gap_run_id} if result.status == "awaiting_selection" else {}
     return {
+        **identity,
         "needs": [n.model_dump() for n in result.needs],
         "proposals": [p.model_dump() for p in result.proposals],
         "status": result.status,

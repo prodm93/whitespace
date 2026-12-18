@@ -100,18 +100,29 @@ export async function orchestrate(
   selectedTitles: string[] = [],
   freshStart = false,
   staged?: StagedUpload,
-  extras?: { questionAnswers?: QuestionAnswerIn[]; askQuestions?: boolean },
+  extras?: {
+    questionAnswers?: QuestionAnswerIn[];
+    askQuestions?: boolean;
+    keepFindings?: boolean;
+    ingestJobId?: string;
+    gapRunId?: string;
+  },
 ): Promise<JobResponse> {
   const body: Record<string, unknown> = {
     intent,
     selected_titles: selectedTitles,
     fresh_start: freshStart,
   };
+  if (extras?.gapRunId) body.gap_run_id = extras.gapRunId;
+  if (extras?.ingestJobId) body.ingest_job_id = extras.ingestJobId;
   if (extras?.questionAnswers !== undefined) {
     body.question_answers = extras.questionAnswers;
   }
   if (extras?.askQuestions !== undefined) {
     body.ask_questions = extras.askQuestions;
+  }
+  if (extras?.keepFindings !== undefined) {
+    body.keep_findings = extras.keepFindings;
   }
   if (staged) {
     body.profile_paths = staged.profile_paths;

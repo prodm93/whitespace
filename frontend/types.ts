@@ -93,6 +93,7 @@ export interface QuestionAnswerIn {
 }
 
 export interface OrchestrateResult {
+  gap_run_id?: string;
   needs: UnmetNeed[];
   proposals: IdeationProposal[];
   status: "done" | "awaiting_selection" | "awaiting_answers" | "blocked";
