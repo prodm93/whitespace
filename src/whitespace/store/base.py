@@ -33,6 +33,9 @@ class IdeaRun(BaseModel):
     )
     timestamp: datetime = Field(..., description="When the run completed")
     proposals: list[IdeationProposal] = Field(default_factory=list)
+    job_id: str = Field(
+        default="", description="The job whose call made this run; empty for older runs"
+    )
 
 
 class PendingPause(BaseModel):
@@ -43,6 +46,7 @@ class PendingPause(BaseModel):
     questions: list[QuestionRecord]
     created_at: datetime
     computed: bool = False
+    saved_job_id: str = ""
 
 
 class SessionStore(ABC):
@@ -59,6 +63,8 @@ class SessionStore(ABC):
     async def list_idea_runs(
         self,
         gap_run_id: str | None = None,
+        *,
+        job_id: str | None = None,
     ) -> list[IdeaRun]: ...
 
     @abstractmethod

@@ -88,11 +88,15 @@ class DynamoSessionStore(SessionStore):
         rows = await self._query(items.gap_run_pk(self._owner))
         return [items.item_to_gap_run(r) for r in rows]
 
-    async def list_idea_runs(self, gap_run_id: str | None = None) -> list[IdeaRun]:
+    async def list_idea_runs(
+        self, gap_run_id: str | None = None, *, job_id: str | None = None
+    ) -> list[IdeaRun]:
         rows = await self._query(items.idea_run_pk(self._owner))
         runs = [items.item_to_idea_run(r) for r in rows]
         if gap_run_id is not None:
             runs = [r for r in runs if r.gap_run_id == gap_run_id]
+        if job_id is not None:
+            runs = [r for r in runs if r.job_id == job_id]
         return runs
 
     async def get_gap_run(self, run_id: str) -> GapRun | None:

@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS gap_runs (
 CREATE TABLE IF NOT EXISTS idea_runs (
     run_id TEXT PRIMARY KEY, gap_run_id TEXT NOT NULL,
     selected_need_titles_json TEXT NOT NULL, timestamp TEXT NOT NULL,
-    proposals_json TEXT NOT NULL,
+    proposals_json TEXT NOT NULL, job_id TEXT,
     FOREIGN KEY (gap_run_id) REFERENCES gap_runs(run_id)
 );
 
@@ -54,6 +54,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("discards", "domain", "domain TEXT"),
     ("gap_runs", "profile_json", "profile_json TEXT"),
     ("gap_runs", "keep_findings", "keep_findings INTEGER NOT NULL DEFAULT 0"),
+    ("idea_runs", "job_id", "job_id TEXT"),
 )
 
 
@@ -66,6 +67,9 @@ async def ensure_added_columns(db: aiosqlite.Connection) -> None:
         existing = {row[1] for row in await cursor.fetchall()}
         if existing and column not in existing:
             await db.execute(f"ALTER TABLE {table} ADD COLUMN {column_def}")
+    cursor = await db.execute("PRAGMA table_info(idea_runs)")
+    if await cursor.fetchall():
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_idea_runs_job_id ON idea_runs(job_id)")
     await db.commit()
 
 
@@ -98,4 +102,5 @@ def row_to_idea_run(row: aiosqlite.Row) -> IdeaRun:
         selected_need_titles=titles,
         timestamp=datetime.fromisoformat(row["timestamp"]).replace(tzinfo=UTC),
         proposals=proposals,
+        job_id=row["job_id"] or "",
     )

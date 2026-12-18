@@ -47,6 +47,8 @@ async def save_idea_result(
     selected_need_titles: list[str],
     proposals: list[IdeationProposal],
     discards: Sequence[dict[str, str]],
+    *,
+    job_id: str = "",
 ) -> None:
     """Store an ideation run's discards, then the run itself when it produced proposals."""
     if store is None:
@@ -60,5 +62,6 @@ async def save_idea_result(
                 selected_need_titles=selected_need_titles,
                 timestamp=datetime.now(UTC),
                 proposals=proposals,
+                job_id=job_id,
             )
         )

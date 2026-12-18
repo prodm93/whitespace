@@ -65,14 +65,15 @@ class SqliteSessionStore(SqliteResearchRowsMixin, SqliteQuestionStoreMixin, Sess
         async with aiosqlite.connect(self._db_path) as db:
             await db.execute(
                 "INSERT OR REPLACE INTO idea_runs "
-                "(run_id, gap_run_id, selected_need_titles_json, timestamp, proposals_json) "
-                "VALUES (?, ?, ?, ?, ?)",
+                "(run_id, gap_run_id, selected_need_titles_json, timestamp, proposals_json, "
+                "job_id) VALUES (?, ?, ?, ?, ?, ?)",
                 (
                     run.run_id,
                     run.gap_run_id,
                     titles_json,
                     run.timestamp.isoformat(),
                     proposals_json,
+                    run.job_id,
                 ),
             )
             await db.commit()
@@ -85,14 +86,27 @@ class SqliteSessionStore(SqliteResearchRowsMixin, SqliteQuestionStoreMixin, Sess
             rows = await cursor.fetchall()
         return [row_to_gap_run(row) for row in rows]
 
-    async def list_idea_runs(self, gap_run_id: str | None = None) -> list[IdeaRun]:
+    async def list_idea_runs(
+        self, gap_run_id: str | None = None, *, job_id: str | None = None
+    ) -> list[IdeaRun]:
         await self._ensure_schema()
         async with aiosqlite.connect(self._db_path) as db:
             db.row_factory = aiosqlite.Row
-            if gap_run_id is not None:
+            if gap_run_id is not None and job_id is not None:
+                cursor = await db.execute(
+                    "SELECT * FROM idea_runs WHERE gap_run_id = ? AND job_id = ? "
+                    "ORDER BY timestamp DESC",
+                    (gap_run_id, job_id),
+                )
+            elif gap_run_id is not None:
                 cursor = await db.execute(
                     "SELECT * FROM idea_runs WHERE gap_run_id = ? ORDER BY timestamp DESC",
                     (gap_run_id,),
+                )
+            elif job_id is not None:
+                cursor = await db.execute(
+                    "SELECT * FROM idea_runs WHERE job_id = ? ORDER BY timestamp DESC",
+                    (job_id,),
                 )
             else:
                 cursor = await db.execute("SELECT * FROM idea_runs ORDER BY timestamp DESC")

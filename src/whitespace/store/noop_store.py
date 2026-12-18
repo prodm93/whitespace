@@ -20,6 +20,8 @@ class NoopSessionStore(SessionStore):
     async def list_idea_runs(
         self,
         gap_run_id: str | None = None,
+        *,
+        job_id: str | None = None,
     ) -> list[IdeaRun]:
         return []
 
