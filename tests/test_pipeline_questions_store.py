@@ -172,7 +172,7 @@ async def test_a_paused_gap_run_keeps_one_id_through_checkpoint_and_store(tmp_pa
     pipeline, store, runs = await _real_pipeline(tmp_path)
 
     paused = await pipeline.analyse_gaps_with_questions(
-        _PROFILE, "energy", run_id="job-1", fresh_start=True
+        _PROFILE, "energy", run_id="job-1", fresh_start=True, keep_findings=True
     )
     assert isinstance(paused, PausedForQuestions)
     question_id = await _check_pause(store, runs, "gap")
@@ -182,6 +182,7 @@ async def test_a_paused_gap_run_keeps_one_id_through_checkpoint_and_store(tmp_pa
 
     stored = await store.get_gap_run("job-1")
     assert stored is not None and stored.profile == _PROFILE
+    assert stored.keep_findings is True
     assert await store.get_pending_pause() is None
 
 

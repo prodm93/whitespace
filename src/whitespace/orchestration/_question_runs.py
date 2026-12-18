@@ -51,8 +51,18 @@ class QuestionRuns:
             raise QuestionRunBusy("another question operation is running")
         return self._lock
 
-    async def start(self, stage: Stage, job_id: str, initial: dict[str, Any]) -> PauseOutcome:
-        """Run the first half; save a pending row when it asks questions, else the result."""
+    async def start(
+        self,
+        stage: Stage,
+        job_id: str,
+        initial: dict[str, Any],
+        *,
+        saved_job_id: str | None = None,
+    ) -> PauseOutcome:
+        """Run the first half; save a pending row when it asks questions, else the result.
+
+        The result is saved with ``saved_job_id``, or with ``job_id`` when none is given."""
+        saved_job = saved_job_id or job_id
         async with self._claim():
             if await self._store.get_pending_pause() is not None:
                 raise PauseAlreadyPending("a run is already waiting for answers")
@@ -66,10 +76,11 @@ class QuestionRuns:
                         stage=stage,
                         questions=[QuestionRecord.model_validate(q) for q in outcome.questions],
                         created_at=datetime.now(UTC),
+                        saved_job_id=saved_job,
                     )
                 )
             else:
-                await self._save_result(stage, outcome.result or {})
+                await self._save_result(stage, outcome.result or {}, saved_job)
             return outcome
 
     async def resume(self, submission: list[UserAnswer]) -> ResumedRun:
@@ -142,16 +153,23 @@ class QuestionRuns:
             )
 
     async def _finalise(self, pause: PendingPause, result: dict[str, Any]) -> ResumedRun:
-        """Store the result, then clear the row; every write is safe to repeat."""
-        await self._save_result(pause.stage, result)
-        await self._store.delete_pending_pause(pause.pause_id)
-        return ResumedRun(
-            stage=pause.stage,
-            needs=[UnmetNeed.model_validate(n) for n in result.get("needs", [])],
-            proposals=[IdeationProposal.model_validate(p) for p in result.get("proposals", [])],
+        """Store the result, build the full job response, and only then clear the pause."""
+        original_job = pause.saved_job_id or pause.job_id
+        needs = [UnmetNeed.model_validate(n) for n in result.get("needs", [])]
+        proposals = [IdeationProposal.model_validate(p) for p in result.get("proposals", [])]
+        await self._save_result(pause.stage, result, original_job)
+        if pause.stage == "ideation":
+            runs = await self._store.list_idea_runs(job_id=original_job)
+            if runs:
+                proposals = [p for run in reversed(runs) for p in run.proposals]
+        gap_run_id = result["run_id"] if pause.stage == "gap" else result["gap_run_id"]
+        resumed = ResumedRun(
+            stage=pause.stage, needs=needs, proposals=proposals, gap_run_id=gap_run_id
         )
+        await self._store.delete_pending_pause(pause.pause_id)
+        return resumed
 
-    async def _save_result(self, stage: Stage, result: dict[str, Any]) -> None:
+    async def _save_result(self, stage: Stage, result: dict[str, Any], job_id: str) -> None:
         if stage == "gap":
             profile = result.get("profile")
             await save_gap_result(
@@ -160,6 +178,7 @@ class QuestionRuns:
                 result["domain"],
                 [UnmetNeed.model_validate(n) for n in result["needs"]],
                 result["discards"],
+                keep_findings=result.get("keep_findings") is True,
                 profile=None if profile is None else ProfessionalProfile.model_validate(profile),
             )
         else:
@@ -170,6 +189,7 @@ class QuestionRuns:
                 result["selected_need_titles"],
                 [IdeationProposal.model_validate(p) for p in result["proposals"]],
                 result["discards"],
+                job_id=job_id,
             )
 
 

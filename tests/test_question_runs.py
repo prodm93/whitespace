@@ -53,7 +53,7 @@ async def test_a_continue_scores_the_answers_stores_the_run_and_clears_the_row(
     ]
     assert [n.title for n in resumed.needs] == ["Heat recovery"]
     stored = await store.get_gap_run("job-1")
-    assert stored is not None
+    assert stored is not None and stored.run_id == resumed.gap_run_id
     assert [d["title"] for d in await store.list_discards("gap")] == ["Kill A"]
     assert await store.get_pending_pause() is None
     assert halves.second_answers == [

@@ -65,10 +65,13 @@ async def test_the_stored_run_keeps_the_profile_it_was_made_with(tmp_path: Path)
     profile = ProfessionalProfile(hard_skills=["kiln design"])
     pipeline = _pipeline(store, ([_need("Heat recovery")], []))
 
-    await pipeline.analyse_gaps(profile, "Energy", run_id="run-1", fresh_start=True)
+    await pipeline.analyse_gaps(
+        profile, "Energy", run_id="run-1", fresh_start=True, keep_findings=True
+    )
 
     stored = await store.get_gap_run("run-1")
     assert stored is not None and stored.profile == profile
+    assert stored.keep_findings is True
 
 
 async def test_a_question_run_result_with_no_profile_is_stored_with_none(tmp_path: Path) -> None:

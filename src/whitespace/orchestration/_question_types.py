@@ -24,6 +24,7 @@ class ResumedRun:
     stage: Stage
     needs: list[UnmetNeed] = field(default_factory=list)
     proposals: list[IdeationProposal] = field(default_factory=list)
+    gap_run_id: str = ""
 
 
 @dataclass

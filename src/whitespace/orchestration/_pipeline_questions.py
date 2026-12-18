@@ -57,6 +57,7 @@ class PipelineQuestionsMixin:
             run_id: str | None = None,
             gap_run_id: str = "",
             fresh_start: bool = False,
+            job_id: str = "",
         ) -> list[IdeationProposal]: ...
 
         async def _ideation_context(self, fresh_start: bool) -> str: ...
@@ -111,6 +112,7 @@ class PipelineQuestionsMixin:
         gap_run_id: str = "",
         fresh_start: bool = False,
         domain: str = "",
+        job_id: str = "",
     ) -> list[IdeationProposal] | PausedForQuestions:
         """An ideation run that may pause after its novelty check to ask the user."""
         run_id = run_id or str(uuid.uuid4())
@@ -121,6 +123,7 @@ class PipelineQuestionsMixin:
                 run_id=run_id,
                 gap_run_id=gap_run_id,
                 fresh_start=fresh_start,
+                job_id=job_id,
             )
         context = await self._ideation_context(fresh_start)
         prior = [] if fresh_start else await load_ideation_prior_texts(self._store)
@@ -134,7 +137,9 @@ class PipelineQuestionsMixin:
             questions_enabled=True,
             prior_idea_texts=prior,
         )
-        outcome = await self._question_runs.start("ideation", run_id, dump_ideation_state(initial))
+        outcome = await self._question_runs.start(
+            "ideation", run_id, dump_ideation_state(initial), saved_job_id=job_id or None
+        )
         if outcome.questions:
             return PausedForQuestions(
                 "ideation", [QuestionRecord.model_validate(q) for q in outcome.questions]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from whitespace.agents.context_agent import ContextAgent
 from whitespace.agents.profile_agent import ProfileAgent
@@ -17,6 +17,7 @@ from whitespace.models.router import ModelRouter
 from whitespace.orchestration._memory import load_gap_memory, load_ideation_negatives
 from whitespace.orchestration._pipeline_lifecycle import PipelineLifecycleMixin
 from whitespace.orchestration._pipeline_questions import PipelineQuestionsMixin
+from whitespace.orchestration._pipeline_stages import PipelineStagesMixin
 from whitespace.orchestration._research_stage import RunMemory
 from whitespace.orchestration._run_records import save_gap_result, save_idea_result
 from whitespace.orchestration.gap_council_graph import GapCouncilGraph
@@ -38,13 +39,8 @@ logger = logging.getLogger(__name__)
 _IDEATION_QUERY = "Retrieve patent landscape context for ideation on unmet needs"
 
 
-class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin):
-    """Top-level coordinator for the full ideation flow.
-
-    Human-in-the-loop interrupt sits at the method boundary:
-    ``analyse_gaps()`` returns unmet needs; the caller presents them,
-    collects user selections, then passes them to :meth:`ideate`.
-    """
+class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin, PipelineStagesMixin):
+    """Analyse gaps, then ideate on the needs selected by the user."""
 
     def __init__(
         self,
@@ -112,6 +108,18 @@ class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin):
         logger.info("Pipeline.extract_profile: %d documents", len(doc_paths))
         return await self._profile_agent.run(doc_paths)
 
+    async def extract_profile_slice(
+        self,
+        doc_paths: list[str],
+        *,
+        start_batch: int = 0,
+        seconds: float | None = None,
+        partial: ProfessionalProfile | None = None,
+    ) -> dict[str, Any]:
+        return await self._profile_agent.extract_slice(
+            doc_paths, start_batch=start_batch, seconds=seconds, partial=partial
+        )
+
     async def ingest(self, doc_paths: list[str]) -> IngestResult:
         """Direct document ingestion (no research pass)."""
         logger.info("Pipeline.ingest: %d documents", len(doc_paths))
@@ -127,12 +135,7 @@ class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin):
         run_id: str | None = None,
         fresh_start: bool = False,
     ) -> list[UnmetNeed]:
-        """Run the full gap analysis: the HITL interrupt point.
-
-        Reruns load cross-run memory (executed queries, stored findings,
-        prior and rejected gaps) unless ``fresh_start`` is set. Results
-        are persisted so reloads rehydrate instead of re-running.
-        """
+        """Analyse gaps with cross-run memory unless a fresh start was requested."""
         logger.info("Pipeline.analyse_gaps: domain=%r fresh=%s", domain, fresh_start)
         run_id = run_id or str(uuid.uuid4())
         if fresh_start:
@@ -147,7 +150,15 @@ class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin):
             run_id=run_id,
             run_memory=memory,
         )
-        await save_gap_result(self._store, run_id, domain, needs, discards, profile=profile)
+        await save_gap_result(
+            self._store,
+            run_id,
+            domain,
+            needs,
+            discards,
+            profile=profile,
+            keep_findings=keep_findings,
+        )
         return needs
 
     async def ideate(
@@ -158,6 +169,7 @@ class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin):
         run_id: str | None = None,
         gap_run_id: str = "",
         fresh_start: bool = False,
+        job_id: str = "",
     ) -> list[IdeationProposal]:
         """Run ideation council: resumes after the HITL interrupt.
 
@@ -174,7 +186,9 @@ class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin):
             profile,
         )
         titles = [n.title for n in selected_needs]
-        await save_idea_result(self._store, run_id, gap_run_id, titles, proposals, discards)
+        await save_idea_result(
+            self._store, run_id, gap_run_id, titles, proposals, discards, job_id=job_id
+        )
         return proposals
 
     async def _ideation_context(self, fresh_start: bool) -> str:

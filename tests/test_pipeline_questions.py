@@ -20,9 +20,18 @@ class FakeRuns:
     def __init__(self, outcome: PauseOutcome) -> None:
         self.outcome = outcome
         self.started: list[tuple[str, str, dict[str, Any]]] = []
+        self.saved_jobs: list[str | None] = []
 
-    async def start(self, stage: str, job_id: str, initial: dict[str, Any]) -> PauseOutcome:
+    async def start(
+        self,
+        stage: str,
+        job_id: str,
+        initial: dict[str, Any],
+        *,
+        saved_job_id: str | None = None,
+    ) -> PauseOutcome:
         self.started.append((stage, job_id, initial))
+        self.saved_jobs.append(saved_job_id)
         return self.outcome
 
 
@@ -96,12 +105,14 @@ async def test_ideate_still_stores_its_discards_and_run(tmp_path: Path) -> None:
         [{"title": "Gas sniffer", "description": "d", "reason": "dup"}],
     )
 
-    await pipeline.ideate(_NEEDS, ProfessionalProfile(), run_id="idea-1", gap_run_id="gap-1")
+    await pipeline.ideate(
+        _NEEDS, ProfessionalProfile(), run_id="idea-1", gap_run_id="gap-1", job_id="job-9"
+    )
     await pipeline.ideate(_NEEDS, ProfessionalProfile(), run_id="idea-2", fresh_start=True)
     await pipeline.ideate(_NEEDS, ProfessionalProfile(), run_id="idea-3")
 
     stored = await store.get_idea_run("idea-1")
-    assert stored is not None and stored.gap_run_id == "gap-1"
+    assert stored is not None and (stored.gap_run_id, stored.job_id) == ("gap-1", "job-9")
     assert len(await store.list_discards("idea")) == 3
     assert pipeline._context_agent.run.await_count == 3  # type: ignore[attr-defined]
     council_run = pipeline._ideation_council.run  # type: ignore[attr-defined]
@@ -148,3 +159,15 @@ async def test_gap_analysis_with_questions_carries_the_given_run_id() -> None:
     stage, job_id, state = runs.started[0]
     assert (stage, job_id, state["run_id"]) == ("gap", "job-1", "job-1")
     assert state["questions_enabled"] is True
+
+
+async def test_ideation_with_questions_passes_its_job_apart_from_its_run_id() -> None:
+    runs = FakeRuns(_PAUSED)
+
+    await _pipeline(runs).ideate_with_questions(
+        _NEEDS, ProfessionalProfile(), run_id="r-1", job_id="job-1"
+    )
+    await _pipeline(runs).ideate_with_questions(_NEEDS, ProfessionalProfile(), run_id="r-2")
+
+    assert [job for _, job, _ in runs.started] == ["r-1", "r-2"]
+    assert runs.saved_jobs == ["job-1", None]

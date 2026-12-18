@@ -47,6 +47,7 @@ class GapHalves:
             "run_id": state["run_id"],
             "domain": state["domain"],
             "profile": state["profile"],
+            "keep_findings": state["keep_findings"],
         }
 
 
