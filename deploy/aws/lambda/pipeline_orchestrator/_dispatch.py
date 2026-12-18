@@ -10,12 +10,11 @@ from _actions import (
     _query_action,
 )
 from _artifacts import bounded_summary
-from _budget import SLICE_FLOOR_SECONDS, run_unit
+from _budget import SLICE_FLOOR_SECONDS, run_slices, run_unit
 from _gap_step import _handle_gap_analysis
 from _ideation_step import _handle_ideation
 from _loop import _compute_status
 from _reservation_state import ReservationMode
-from _runtime import run
 from aws_durable_execution_sdk_python import DurableContext
 
 
@@ -51,7 +50,7 @@ def dispatch_tool(
         return _handle_stage(session, args)
 
     if name == "extract_profile":
-        return _handle_extract_profile(session, context)
+        return _handle_extract_profile(session, context, job_id)
 
     if name == "run_gap_analysis":
         return _handle_gap(
@@ -111,12 +110,21 @@ def _handle_stage(session: dict[str, Any], args: dict[str, Any]) -> ToolResult:
 def _handle_extract_profile(
     session: dict[str, Any],
     context: DurableContext,
+    job_id: str = "",
 ) -> ToolResult:
+    if session.get("selection_only"):
+        return ToolResult(
+            result="Cannot extract a profile on a selection-only request. Call run_ideation."
+        )
     s_snap = dict(session)
-    action: dict[str, Any] = context.step(
-        (lambda _, s=s_snap: run(_extract_profile_action(s))),
-        name="extract_profile",
+    slices = run_slices(
+        context,
+        "extract_profile",
+        lambda b, d, s=s_snap, jid=job_id: _extract_profile_action(
+            s, job_id=jid, before=b, deadline=d
+        ),
     )
+    action = slices[-1]
     session.update(action["session_updates"])
     return ToolResult(result=action["summary"])
 
