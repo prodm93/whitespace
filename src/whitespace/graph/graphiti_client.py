@@ -16,7 +16,6 @@ from typing import Self
 from graphiti_core import Graphiti
 from graphiti_core.cross_encoder.client import CrossEncoderClient
 from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
-from graphiti_core.driver.neo4j_driver import Neo4jDriver
 from graphiti_core.embedder.client import EmbedderClient
 from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
 from graphiti_core.llm_client.client import LLMClient
@@ -30,6 +29,7 @@ from whitespace.graph._bedrock_calls import agent_runtime_client, runtime_client
 from whitespace.graph._bedrock_embedder import BedrockEmbedder
 from whitespace.graph._bedrock_llm import BedrockLLMClient
 from whitespace.graph._bedrock_reranker import BedrockReranker
+from whitespace.graph._idempotent_driver import IdempotentNeo4jDriver as Neo4jDriver
 from whitespace.graph.neo4j_client import Neo4jClient
 
 logger = logging.getLogger(__name__)
@@ -171,7 +171,7 @@ class GraphitiClient:
     @property
     def graphiti(self) -> Graphiti:
         if self._graphiti is None:
-            raise RuntimeError("GraphitiClient is not initialised — call initialise() first")
+            raise RuntimeError("GraphitiClient is not initialised; call initialise() first")
         return self._graphiti
 
     async def __aenter__(self) -> Self:
