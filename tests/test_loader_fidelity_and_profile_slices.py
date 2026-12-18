@@ -8,6 +8,8 @@ from pathlib import Path
 
 import docx
 
+from whitespace.agents._profile_merge import merge_profiles
+from whitespace.schemas.profile import ProfessionalProfile, ProjectSummary
 from whitespace.tools.loaders.csv_loader import CsvLoader
 from whitespace.tools.loaders.docx_loader import DocxLoader
 from whitespace.tools.loaders.pdf_loader import PdfLoader
@@ -102,3 +104,33 @@ def test_csv_loader_reads_fields_over_128kib_without_truncating_later_rows(tmp_p
         csv.field_size_limit(prev_limit)
     assert huge_value in extracted
     assert "surviving-second-row" in extracted
+
+
+def test_merge_profiles_retains_distinct_descriptions_for_same_project_name() -> None:
+    first = ProfessionalProfile(
+        past_projects=[
+            ProjectSummary(
+                name="Atlas",
+                description="Designed ceramic separator coating.",
+                technologies=["XRD"],
+                outcomes=["Patent A"],
+            )
+        ]
+    )
+    second = ProfessionalProfile(
+        past_projects=[
+            ProjectSummary(
+                name="atlas",
+                description="Cut dendrite growth by 40% at scale.",
+                technologies=["SEM"],
+                outcomes=["Paper B"],
+            )
+        ]
+    )
+
+    merged = merge_profiles(first, second)
+    assert len(merged.past_projects) == 1
+    desc = merged.past_projects[0].description
+    assert "Designed ceramic separator coating." in desc
+    assert "Cut dendrite growth by 40% at scale." in desc
+    assert merge_profiles(merged, second).past_projects[0].description == desc
