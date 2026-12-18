@@ -34,7 +34,8 @@ CREATE TABLE IF NOT EXISTS raw_findings (
 CREATE TABLE IF NOT EXISTS discards (
     id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL,
     kind TEXT NOT NULL, title TEXT NOT NULL,
-    description TEXT NOT NULL, reason TEXT NOT NULL, domain TEXT
+    description TEXT NOT NULL, reason TEXT NOT NULL, domain TEXT,
+    created_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS questions (
@@ -46,12 +47,23 @@ CREATE TABLE IF NOT EXISTS pending_pauses (
     pause_id TEXT PRIMARY KEY, created_at TEXT NOT NULL,
     pause_json TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS empty_runs (
+    kind TEXT NOT NULL, run_id TEXT NOT NULL,
+    PRIMARY KEY (kind, run_id)
+);
+
+CREATE TABLE IF NOT EXISTS run_completions (
+    kind TEXT NOT NULL, run_id TEXT NOT NULL, payload_json TEXT NOT NULL,
+    PRIMARY KEY (kind, run_id)
+);
 """
 
 _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("gap_runs", "domain", "domain TEXT"),
     ("raw_findings", "domain", "domain TEXT"),
     ("discards", "domain", "domain TEXT"),
+    ("discards", "created_at", "created_at TEXT"),
     ("gap_runs", "profile_json", "profile_json TEXT"),
     ("gap_runs", "keep_findings", "keep_findings INTEGER NOT NULL DEFAULT 0"),
     ("idea_runs", "job_id", "job_id TEXT"),

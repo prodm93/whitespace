@@ -95,7 +95,9 @@ async def test_rejections_are_stored_when_no_need_survives(tmp_path: Path) -> No
 
 
 class _FailingDiscardStore(SqliteSessionStore):
-    async def save_discards(self, run_id: str, kind: str, items: list[dict[str, str]]) -> None:
+    async def save_discards(
+        self, run_id: str, kind: str, items: list[dict[str, str]], *, timestamp: Any = None
+    ) -> None:
         raise OSError("disk full")
 
 

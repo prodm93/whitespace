@@ -48,9 +48,11 @@ class FailOnce(SqliteSessionStore):
         self._maybe_fail("save_gap_run")
         await super().save_gap_run(run)
 
-    async def save_discards(self, run_id: str, kind: str, items: list[dict[str, str]]) -> None:
+    async def save_discards(
+        self, run_id: str, kind: str, items: list[dict[str, str]], *, timestamp: Any = None
+    ) -> None:
         self._maybe_fail("save_discards")
-        await super().save_discards(run_id, kind, items)
+        await super().save_discards(run_id, kind, items, timestamp=timestamp)
 
     async def delete_pending_pause(self, pause_id: str) -> None:
         self._maybe_fail("delete_pending_pause")

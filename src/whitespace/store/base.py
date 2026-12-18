@@ -92,7 +92,14 @@ class SessionStore(ABC):
         runs = await self.list_gap_runs()
         return runs[0] if runs else None
 
-    async def save_discards(self, run_id: str, kind: str, items: list[dict[str, str]]) -> None:
+    async def save_discards(
+        self,
+        run_id: str,
+        kind: str,
+        items: list[dict[str, str]],
+        *,
+        timestamp: datetime | None = None,
+    ) -> None:
         """Persist candidates discarded for grounded reasons (critic kills,
         novelty duplicates) so reruns never resurrect them. Default: no-op."""
         return None
@@ -117,4 +124,24 @@ class SessionStore(ABC):
         return None
 
     async def delete_pending_pause(self, pause_id: str) -> None:
+        return None
+
+    async def mark_empty_run(self, run_id: str, kind: Literal["gap", "idea"]) -> None:
+        """Record that a finish stage completed with no output, so retries do not re-run it."""
+        return None
+
+    async def is_empty_run(self, run_id: str, kind: Literal["gap", "idea"]) -> bool:
+        """Whether ``run_id`` already finished with no output for ``kind``."""
+        return False
+
+    async def save_run_completion(
+        self, run_id: str, kind: Literal["gap", "idea"], payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Persist one immutable completion outcome for ``(kind, run_id)`` and return the winner."""
+        return payload
+
+    async def get_run_completion(
+        self, run_id: str, kind: Literal["gap", "idea"]
+    ) -> dict[str, Any] | None:
+        """Return the immutable completion outcome for ``(kind, run_id)``, or None."""
         return None

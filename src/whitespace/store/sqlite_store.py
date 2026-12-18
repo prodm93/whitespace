@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
+from typing import Any, Literal
 
 import aiosqlite
 
@@ -142,3 +143,57 @@ class SqliteSessionStore(SqliteResearchRowsMixin, SqliteQuestionStoreMixin, Sess
             cursor = await db.execute("SELECT proposals_json FROM idea_runs")
             rows = await cursor.fetchall()
         return [IdeationProposal.model_validate(p) for row in rows for p in json.loads(row[0])]
+
+    async def mark_empty_run(self, run_id: str, kind: Literal["gap", "idea"]) -> None:
+        await self._ensure_schema()
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute(
+                "INSERT OR IGNORE INTO empty_runs (kind, run_id) VALUES (?, ?)", (kind, run_id)
+            )
+            await db.commit()
+
+    async def is_empty_run(self, run_id: str, kind: Literal["gap", "idea"]) -> bool:
+        await self._ensure_schema()
+        async with aiosqlite.connect(self._db_path) as db:
+            cursor = await db.execute(
+                "SELECT 1 FROM empty_runs WHERE kind = ? AND run_id = ?", (kind, run_id)
+            )
+            row = await cursor.fetchone()
+        return row is not None
+
+    async def save_run_completion(
+        self, run_id: str, kind: Literal["gap", "idea"], payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        await self._ensure_schema()
+        encoded = json.dumps(payload)
+        async with aiosqlite.connect(self._db_path) as db:
+            await db.execute(
+                "INSERT OR IGNORE INTO run_completions (kind, run_id, payload_json) "
+                "VALUES (?, ?, ?)",
+                (kind, run_id, encoded),
+            )
+            await db.commit()
+            cursor = await db.execute(
+                "SELECT payload_json FROM run_completions WHERE kind = ? AND run_id = ?",
+                (kind, run_id),
+            )
+            row = await cursor.fetchone()
+        if row is None:
+            raise RuntimeError(f"Completion record vanished for {kind}:{run_id}")
+        loaded: dict[str, Any] = json.loads(row[0])
+        return loaded
+
+    async def get_run_completion(
+        self, run_id: str, kind: Literal["gap", "idea"]
+    ) -> dict[str, Any] | None:
+        await self._ensure_schema()
+        async with aiosqlite.connect(self._db_path) as db:
+            cursor = await db.execute(
+                "SELECT payload_json FROM run_completions WHERE kind = ? AND run_id = ?",
+                (kind, run_id),
+            )
+            row = await cursor.fetchone()
+        if row is None:
+            return None
+        loaded: dict[str, Any] = json.loads(row[0])
+        return loaded

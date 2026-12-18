@@ -16,13 +16,15 @@ class FakeSessionsTable:
     """Holds items by ``pk`` and ``sk`` and answers a query on ``pk``, as DynamoDB does.
 
     A query answers at most ``page_size`` rows when one is set, with ``LastEvaluatedKey``
-    when rows are left. ``query_calls`` counts the query calls.
+    when rows are left. ``query_calls`` counts the query calls; ``get_reads`` holds, per
+    ``get_item``, whether it asked for a strongly consistent read.
     """
 
     def __init__(self) -> None:
         self.items: list[dict[str, Any]] = []
         self.page_size: int | None = None
         self.query_calls = 0
+        self.get_reads: list[bool] = []
 
     def put_item(self, *, Item: dict[str, Any], ConditionExpression: str | None = None) -> None:
         if ConditionExpression is not None:
@@ -36,10 +38,14 @@ class FakeSessionsTable:
         self.items.append(dict(Item))
 
     def get_item(self, *, Key: dict[str, Any], ConsistentRead: bool = False) -> dict[str, Any]:
+        self.get_reads.append(ConsistentRead)
         for item in self.items:
             if _key(item) == _key(Key):
                 return {"Item": dict(item)}
         return {}
+
+    def delete_item(self, *, Key: dict[str, Any]) -> None:
+        self.items = [i for i in self.items if _key(i) != _key(Key)]
 
     def query(
         self,
@@ -48,6 +54,7 @@ class FakeSessionsTable:
         ScanIndexForward: bool = True,
         Limit: int | None = None,
         ExclusiveStartKey: dict[str, Any] | None = None,
+        ConsistentRead: bool = False,
     ) -> dict[str, Any]:
         self.query_calls += 1
         key, value = KeyConditionExpression.get_expression()["values"]
@@ -77,17 +84,20 @@ class _BatchWriter:
     def __init__(self, table: FakeSessionsTable, overwrite_by_pkeys: list[str] | None) -> None:
         self._table = table
         self._overwrite = overwrite_by_pkeys == ["pk", "sk"]
-        self._buffer: list[dict[str, Any]] = []
+        self._buffer: list[tuple[str, dict[str, Any]]] = []
 
     def __enter__(self) -> _BatchWriter:
         return self
 
     def __exit__(self, *_exc: object) -> None:
-        for item in self._buffer:
-            self._table.put_item(Item=item)
+        for op, payload in self._buffer:
+            if op == "put":
+                self._table.put_item(Item=payload)
+            else:
+                self._table.delete_item(Key=payload)
 
     def put_item(self, *, Item: dict[str, Any]) -> None:
-        if any(_key(i) == _key(Item) for i in self._buffer):
+        if any(_key(p) == _key(Item) for _, p in self._buffer):
             if not self._overwrite:
                 raise ClientError(
                     {
@@ -98,8 +108,12 @@ class _BatchWriter:
                     },
                     "BatchWriteItem",
                 )
-            self._buffer = [i for i in self._buffer if _key(i) != _key(Item)]
-        self._buffer.append(dict(Item))
+            self._buffer = [(o, p) for o, p in self._buffer if _key(p) != _key(Item)]
+        self._buffer.append(("put", dict(Item)))
+
+    def delete_item(self, *, Key: dict[str, Any]) -> None:
+        self._buffer = [(o, p) for o, p in self._buffer if _key(p) != _key(Key)]
+        self._buffer.append(("delete", dict(Key)))
 
 
 def install_sessions_table(monkeypatch: Any) -> FakeSessionsTable:
