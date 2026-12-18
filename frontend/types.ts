@@ -112,6 +112,7 @@ export interface IdeaRun {
   selected_need_titles: string[];
   timestamp: string;
   proposals: IdeationProposal[];
+  job_id: string;
 }
 
 export interface LatestRunsResponse {

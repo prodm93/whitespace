@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { IdeationProposal, LatestRunsResponse, UnmetNeed } from "@/types";
 import { getLatestRuns } from "@/lib/api";
+import { latestJobProposals } from "./_resumeProposals";
 import type { Phase } from "./_workflowTypes";
 
 interface ResumeResult {
@@ -27,9 +28,8 @@ export function useResume(
   const handleResume = useCallback(() => {
     if (!latestRuns?.gap_run) return;
     setNeeds(latestRuns.gap_run.needs);
-    const latestIdea = latestRuns.idea_runs[0];
-    if (latestIdea) {
-      setProposals(latestIdea.proposals);
+    if (latestRuns.idea_runs.length > 0) {
+      setProposals(latestJobProposals(latestRuns.idea_runs));
       setPhase("ideation-results");
     } else {
       setPhase("gap-results");
