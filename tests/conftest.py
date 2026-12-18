@@ -19,7 +19,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import botocore.client
 import pytest
@@ -79,6 +79,9 @@ def _no_real_services(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     handler_dir = str(_ROOT / "deploy" / "aws" / "lambda" / "pipeline_orchestrator")
     if handler_dir not in sys.path:
         sys.path.insert(0, handler_dir)
+    import _uploads
+
+    monkeypatch.setattr(_uploads, "_TMP_ROOT", str(tmp_path / "whitespace_uploads"))
 
 
 _PASSED_PER_ITEM: Counter[str] = Counter()
@@ -144,7 +147,7 @@ def _patch_env(monkeypatch):
 
 
 @pytest.fixture()
-def _mock_boto3(fake_dynamo):
+def _mock_boto3(fake_dynamo: Any, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     mock_boto = MagicMock()
     s3_mock = MagicMock()
     s3_mock.generate_presigned_post.return_value = {
@@ -158,9 +161,8 @@ def _mock_boto3(fake_dynamo):
         return s3_mock
 
     mock_boto.client.side_effect = _client
-
-    with patch.dict(sys.modules, {"boto3": mock_boto}):
-        yield mock_boto
+    monkeypatch.setitem(sys.modules, "boto3", mock_boto)
+    return mock_boto
 
 
 @pytest.fixture()

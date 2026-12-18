@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import sys
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -43,21 +45,30 @@ async def test_a_foreign_key_is_refused_before_any_download(monkeypatch: Any) ->
 
     with pytest.raises(UploadPathError, match="^Invalid upload path$"):
         await localise_paths([OWN_KEY, "uploads/user_b/abc_cv.pdf"], "user_a")
-    assert boto3.client.return_value.download_file.call_count == 0
+    assert boto3.client.return_value.get_object.call_count == 0
 
 
 @pytest.mark.protects("upload-key-owner-only")
-async def test_an_own_key_is_downloaded_into_the_tenant_directory(monkeypatch: Any) -> None:
+async def test_an_own_key_is_downloaded_into_the_tenant_directory(
+    monkeypatch: Any, tmp_path: Path
+) -> None:
+    import _uploads
     from _uploads import localise_paths
 
     boto3 = MagicMock()
+    s3 = boto3.client.return_value
+    s3.head_object.return_value = {"ContentLength": 7, "ETag": '"etag-own"'}
+    s3.get_object.return_value = {"Body": io.BytesIO(b"cv-body"), "ETag": '"etag-own"'}
     monkeypatch.setitem(sys.modules, "boto3", boto3)
+    monkeypatch.setattr(_uploads, "_TMP_ROOT", str(tmp_path))
 
     [local] = await localise_paths([OWN_KEY], "user_a")
 
-    assert local.startswith("/tmp/whitespace/user_a/")
-    boto3.client.return_value.download_file.assert_called_once()
-    assert boto3.client.return_value.download_file.call_args.args[1:] == (OWN_KEY, local)
+    assert local.startswith(f"{tmp_path}/user_a/")
+    assert Path(local).read_bytes() == b"cv-body"
+    s3.get_object.assert_called_once()
+    assert s3.get_object.call_args.kwargs["Key"] == OWN_KEY
+    assert s3.get_object.call_args.kwargs["IfMatch"] == '"etag-own"'
 
 
 @pytest.mark.parametrize("field", ["profile_paths", "doc_paths"])
@@ -92,7 +103,7 @@ def test_a_job_that_names_a_foreign_upload_fails_before_the_run_opens(
 
     set_status.assert_called_once_with("j1", "failed", error="Invalid upload path")
     cleanup.assert_called_once_with("u1", "j1")
-    assert boto3.client.return_value.download_file.call_count == 0
+    assert boto3.client.return_value.get_object.call_count == 0
     publish.assert_not_called()
     assert not [c for c in set_status.call_args_list if "completed" in c.args]
     assert not [n for n in ctx.step_calls if n.startswith("decide-")]
@@ -157,5 +168,5 @@ def test_a_job_whose_upload_field_is_not_a_list_fails_before_the_run_opens(
     set_status.assert_called_once_with("j1", "failed", error="Invalid upload path")
     cleanup.assert_called_once_with("u1", "j1")
     open_run.assert_not_called()
-    assert boto3.client.return_value.download_file.call_count == 0
+    assert boto3.client.return_value.get_object.call_count == 0
     assert factory.built == []

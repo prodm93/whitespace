@@ -19,7 +19,7 @@ RESERVATIONS_TABLE = os.environ.get("RESERVATIONS_TABLE", "")
 _TIER_LIMITS: dict[str, dict] = {
     "free": {"max_files": 3, "max_bytes": 50 * 1024 * 1024},
     "standard": {"max_files": 10, "max_bytes": 200 * 1024 * 1024},
-    "pro": {"max_files": 50, "max_bytes": 1024 * 1024 * 1024},
+    "pro": {"max_files": 20, "max_bytes": 100 * 1024 * 1024},
 }
 _DEFAULT_TIER = "free"
 _RESERVATION_TTL = 3600

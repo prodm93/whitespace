@@ -126,6 +126,10 @@ resource "aws_lambda_function" "pipeline_orchestrator" {
   timeout       = 900
   memory_size   = 2048
 
+  ephemeral_storage {
+    size = 4096
+  }
+
   durable_config {
     execution_timeout = 86400
     retention_period  = 7
