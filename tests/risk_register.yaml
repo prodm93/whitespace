@@ -139,6 +139,9 @@
 - name: profile-documents-reach-the-saas-build
   tier: medium
   protects: In SaaS the profile documents are left out of the graph build.
+- name: saas-ideation-two-saved-steps
+  tier: medium
+  protects: SaaS ideation runs as one step, so a crash in its second half runs its first half again.
 - name: repeated-save-stores-once
   tier: medium
   protects: A repeated save leaves more than one run, or more than one row for a rejection or a finding, or two different ones overwrite each other.

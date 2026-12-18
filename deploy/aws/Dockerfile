@@ -26,6 +26,7 @@ COPY deploy/aws/lambda/pipeline_orchestrator/handler.py \
      deploy/aws/lambda/pipeline_orchestrator/_job_state.py \
      deploy/aws/lambda/pipeline_orchestrator/_reservation_state.py \
      deploy/aws/lambda/pipeline_orchestrator/_gap_step.py \
+     deploy/aws/lambda/pipeline_orchestrator/_ideation_step.py \
      deploy/aws/lambda/pipeline_orchestrator/_gap_actions.py \
      deploy/aws/lambda/pipeline_orchestrator/_budget.py \
      deploy/aws/lambda/pipeline_orchestrator/_deadline.py \
@@ -42,7 +43,8 @@ COPY deploy/aws/lambda/pipeline_orchestrator/handler.py \
      deploy/aws/lambda/pipeline_orchestrator/_teardown.py \
      deploy/aws/lambda/pipeline_orchestrator/_upload_transfer.py \
      deploy/aws/lambda/pipeline_orchestrator/_uploads.py \
-     deploy/aws/lambda/pipeline_orchestrator/_loop.py ./
+     deploy/aws/lambda/pipeline_orchestrator/_loop.py \
+     deploy/aws/lambda/pipeline_orchestrator/_decisions.py ./
 
 ENV MODE=saas
 ENV MODEL_REGISTRY_PATH=/app/model_registry.yaml

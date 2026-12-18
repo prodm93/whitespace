@@ -11,8 +11,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from _artifacts import (
+    bounded_summary,
+    truncate_utf8,
+)
+from _decisions import selection_ids
 from _runtime import current_owner, get_pipeline, get_store
 from _uploads import localise_paths
+
+from whitespace.agents._selection import SelectionRefusal, choose_needs, requested_titles
 
 
 async def _rehydrate(payload: dict[str, Any]) -> dict[str, Any]:
@@ -54,65 +61,38 @@ async def _extract_profile_action(session_snap: dict[str, Any]) -> dict[str, Any
     }
 
 
-async def _ideation_action(
-    job_id: str,
-    session_snap: dict[str, Any],
-    tool_args: dict[str, Any],
-    fresh_start: bool,
-) -> dict[str, Any]:
-    user_selected = set(session_snap.get("user_selected_titles", []))
-    if not user_selected:
-        return {
-            "summary": (
-                "Cannot run: gap selection must come from the user's confirmed "
-                "checkbox state. No sidecar was provided."
-            ),
-            "session_updates": {},
-        }
-    requested = [t for t in list(tool_args.get("selected_titles", [])) if t in user_selected]
-    if not requested:
-        return {
-            "summary": (
-                f"None of the requested titles are in the user's confirmed "
-                f"selection {sorted(user_selected)}. Check get_status."
-            ),
-            "session_updates": {},
-        }
-    profile_dict = session_snap.get("profile")
-    if profile_dict is None:
-        msg = "Cannot run: no profile."
-        return {"summary": msg, "session_updates": {"blocked_reason": msg}}
-    needs_dicts = session_snap.get("needs", [])
-    if not needs_dicts:
-        msg = "Cannot run: no gap results yet. Run gap analysis first."
-        return {"summary": msg, "session_updates": {"blocked_reason": msg}}
-    from whitespace.schemas.gap import UnmetNeed
-    from whitespace.schemas.profile import ProfessionalProfile
+def _ideation_choice(session_snap: dict[str, Any], tool_args: dict[str, Any]) -> dict[str, Any]:
+    """The needs the user confirmed for ideation, or the refusal with its reason.
 
-    chosen = [UnmetNeed.model_validate(n) for n in needs_dicts if n.get("title") in set(requested)]
-    if not chosen:
-        return {
-            "summary": "None of the allowed titles match gap results. Check get_status.",
-            "session_updates": {},
-        }
-    pipeline = get_pipeline()
-    proposals = await pipeline.ideate(
-        chosen,
-        ProfessionalProfile.model_validate(profile_dict),
-        gap_run_id=session_snap.get("gap_run_id", ""),
-        fresh_start=fresh_start,
+    Returns ``{"refused": {"summary", "session_updates"}}`` or ``{"refused": None,
+    "chosen": [need dicts], "profile": profile dict}``.
+    """
+    confirmed = session_snap.get("user_selected_titles", [])
+    ids = selection_ids(confirmed)
+    profile_dict = session_snap.get("profile")
+    chosen = choose_needs(
+        confirmed,
+        {ids.get(t, t) for t in requested_titles(tool_args)},
+        session_snap.get("needs", []),
+        title=lambda need: need.get("title"),
+        has_profile=profile_dict is not None,
     )
-    titles = "; ".join(p.title for p in proposals)
-    return {
-        "summary": f"Ideation complete. {len(proposals)} proposals: {titles}",
-        "session_updates": {
-            "proposals": [p.model_dump() for p in proposals],
-            "blocked_reason": None,
-        },
-    }
+    if isinstance(chosen, SelectionRefusal):
+        return _refused(chosen.reason, blocked=chosen.blocked)
+    return {"refused": None, "chosen": chosen, "profile": profile_dict}
+
+
+def _refused(summary: str, *, blocked: bool = False) -> dict[str, Any]:
+    bounded = bounded_summary(summary)
+    updates = {"blocked_reason": bounded} if blocked else {}
+    return {"refused": {"summary": bounded, "session_updates": updates}}
+
+
+_MAX_QUERY_ANSWER_BYTES = 32_000
 
 
 async def _query_action(question: str) -> str:
     if not question:
         return "No question given."
-    return await get_pipeline().query(question)
+    answer = await get_pipeline().query(question)
+    return truncate_utf8(answer, _MAX_QUERY_ANSWER_BYTES)

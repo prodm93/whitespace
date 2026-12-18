@@ -32,8 +32,8 @@ def pipeline(patch_actions: FakePipeline) -> FakePipeline:
 
 
 @pytest.mark.protects("gap-selection-user-only")
-async def test_ideation_no_sidecar_is_guardrail_not_block() -> None:
-    from _actions import _ideation_action
+def test_ideation_no_sidecar_is_guardrail_not_block() -> None:
+    from _actions import _ideation_choice
 
     session = {
         "profile": _profile().model_dump(),
@@ -41,14 +41,14 @@ async def test_ideation_no_sidecar_is_guardrail_not_block() -> None:
         "user_selected_titles": [],
         "gap_run_id": "",
     }
-    r = await _ideation_action("j1", session, {"selected_titles": ["Gap A"]}, False)
+    r = _ideation_choice(session, {"selected_titles": ["Gap A"]})["refused"]
     assert r["session_updates"].get("blocked_reason") is None
     assert "sidecar" in r["summary"]
 
 
 @pytest.mark.protects("gap-selection-user-only")
-async def test_ideation_wrong_titles_is_guardrail_not_block() -> None:
-    from _actions import _ideation_action
+def test_ideation_wrong_titles_is_guardrail_not_block() -> None:
+    from _actions import _ideation_choice
 
     session = {
         "profile": _profile().model_dump(),
@@ -56,14 +56,14 @@ async def test_ideation_wrong_titles_is_guardrail_not_block() -> None:
         "user_selected_titles": ["Gap B"],
         "gap_run_id": "",
     }
-    r = await _ideation_action("j1", session, {"selected_titles": ["Gap A"]}, False)
+    r = _ideation_choice(session, {"selected_titles": ["Gap A"]})["refused"]
     assert r["session_updates"].get("blocked_reason") is None
     assert "confirmed" in r["summary"]
 
 
 @pytest.mark.protects("missing-input-blocks-with-reason")
-async def test_ideation_no_needs_sets_blocked_reason() -> None:
-    from _actions import _ideation_action
+def test_ideation_no_needs_sets_blocked_reason() -> None:
+    from _actions import _ideation_choice
 
     session = {
         "profile": _profile().model_dump(),
@@ -71,13 +71,13 @@ async def test_ideation_no_needs_sets_blocked_reason() -> None:
         "user_selected_titles": ["Gap A"],
         "gap_run_id": "",
     }
-    r = await _ideation_action("j1", session, {"selected_titles": ["Gap A"]}, False)
+    r = _ideation_choice(session, {"selected_titles": ["Gap A"]})["refused"]
     assert r["session_updates"].get("blocked_reason") is not None
 
 
 @pytest.mark.protects("missing-input-blocks-with-reason")
-async def test_ideation_no_profile_sets_blocked_reason() -> None:
-    from _actions import _ideation_action
+def test_ideation_no_profile_sets_blocked_reason() -> None:
+    from _actions import _ideation_choice
 
     session = {
         "profile": None,
@@ -85,14 +85,12 @@ async def test_ideation_no_profile_sets_blocked_reason() -> None:
         "user_selected_titles": ["Gap A"],
         "gap_run_id": "",
     }
-    r = await _ideation_action("j1", session, {"selected_titles": ["Gap A"]}, False)
+    r = _ideation_choice(session, {"selected_titles": ["Gap A"]})["refused"]
     assert r["session_updates"].get("blocked_reason") is not None
 
 
-async def test_ideation_valid_sidecar_calls_pipeline(
-    pipeline: FakePipeline,
-) -> None:
-    from _actions import _ideation_action
+def test_ideation_valid_sidecar_chooses_the_confirmed_needs() -> None:
+    from _actions import _ideation_choice
 
     session = {
         "profile": _profile().model_dump(),
@@ -100,10 +98,13 @@ async def test_ideation_valid_sidecar_calls_pipeline(
         "user_selected_titles": ["Gap A"],
         "gap_run_id": "r1",
     }
-    r = await _ideation_action("j1", session, {"selected_titles": ["Gap A"]}, False)
-    assert pipeline.ideate_calls == 1
-    assert r["session_updates"].get("blocked_reason") is None
-    assert r["session_updates"].get("proposals")
+    choice = _ideation_choice(session, {"selected_titles": ["Gap A"]})
+    assert choice["refused"] is None
+    assert [n["title"] for n in choice["chosen"]] == ["Gap A"]
+    assert choice["profile"] == session["profile"]
+
+
+# --- _gap_prepare_action ---
 
 
 @pytest.fixture()

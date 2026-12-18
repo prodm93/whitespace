@@ -14,6 +14,7 @@ from _durable_fakes import install_sdk_stubs
 from _saas_stage_fakes import (
     FakeBucket,
     FakeGapStages,
+    FakeIdeationStages,
     install_bucket,
 )
 
@@ -59,7 +60,7 @@ class FakePipeline:
         self.needs = needs or [_need("Gap A")]
         self.proposals = proposals or [_proposal("Idea X")]
         self.gap_stages = FakeGapStages()
-        self.ideate_calls = 0
+        self.ideation_stages = FakeIdeationStages()
         self.router = FakeRouter([])
 
     async def extract_profile(self, _paths: list[str]) -> ProfessionalProfile:
@@ -69,9 +70,9 @@ class FakePipeline:
     def analyse_calls(self) -> int:
         return self.gap_stages.finished
 
-    async def ideate(self, *_a: Any, **_kw: Any) -> list[IdeationProposal]:
-        self.ideate_calls += 1
-        return self.proposals
+    @property
+    def ideate_calls(self) -> int:
+        return self.ideation_stages.finished
 
     async def query(self, question: str) -> str:
         return f"answer: {question}"

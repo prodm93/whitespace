@@ -12,11 +12,12 @@ from typing import Any
 
 from _actions import _rehydrate
 from _artifacts import publish_and_bound
-from _budget import SLICE_FLOOR_SECONDS, run_sync_unit
+from _budget import SLICE_FLOOR_SECONDS, run_sync_unit, run_unit
+from _decisions import _decide
 from _dispatch import dispatch_tool
 from _failure import handle_failure, handle_reservation_error
 from _job_state import _publish
-from _loop import _compute_final_result, _decide
+from _loop import _compute_final_result
 from _reservation_ops import _release_reservation, _validate_usage_config
 from _reservation_state import (
     _USER_FACING_ERROR,
@@ -28,6 +29,7 @@ from _runtime import finish_run, open_run, run
 from _uploads import UploadPathError, check_upload_sizes, owned_keys, upload_keys
 from aws_durable_execution_sdk_python import DurableContext, durable_execution
 
+from whitespace.agents._selection import SAVED_RUN_CHANGED
 from whitespace.agents.orchestrator_agent import _SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
@@ -108,24 +110,44 @@ def handler(event: dict, context: DurableContext) -> dict:
             {"role": "user", "content": f"## USER INTENT\n\n{intent}"},
         ]
 
-        for i in range(_MAX_TOOL_CALLS):
+        calls_made = 0
+        turn = 0
+        while calls_made < _MAX_TOOL_CALLS:
+            if (
+                turn == 0
+                and payload.get("gap_run_id")
+                and payload["gap_run_id"] != session["gap_run_id"]
+            ):
+                session["blocked_reason"] = SAVED_RUN_CHANGED
+                break
             msgs = list(messages)
-            decision: dict[str, Any] = context.step(
-                (lambda _, ms=msgs: run(_decide(ms))),
-                name=f"decide-{i}",
+            decision: dict[str, Any] = run_unit(
+                context,
+                f"decide-{turn}",
+                lambda _d, ms=msgs, left=_MAX_TOOL_CALLS - calls_made: _decide(
+                    ms, user_selected_titles, left
+                ),
+                floor=SLICE_FLOOR_SECONDS,
             )
             if decision["type"] == "stop":
+                if decision.get("blocked_reason"):
+                    session["blocked_reason"] = decision["blocked_reason"]
                 break
 
+            calls = decision["tool_calls"]
             messages.append(
                 {
                     "role": "assistant",
                     "content": decision.get("content", ""),
-                    "tool_calls": decision["tool_calls"],
+                    "tool_calls": calls,
                 }
             )
 
-            for call in decision["tool_calls"]:
+            for k, call in enumerate(calls):
+                # Older journals can include calls beyond the remaining turn budget.
+                if calls_made == _MAX_TOOL_CALLS:
+                    break
+                calls_made += 1
                 tr = dispatch_tool(
                     call,
                     session,
@@ -135,13 +157,17 @@ def handler(event: dict, context: DurableContext) -> dict:
                     fresh_start,
                     reservation_mode,
                     gap_analysis_ran,
-                    i,
+                    turn,
+                    k,
                 )
                 if tr.gap_ran:
                     gap_analysis_ran = True
                 if tr.reservation_done:
                     reservation_done = True
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": tr.result})
+            turn += 1
+        else:
+            session["limit_reached"] = True
 
         if reservation_mode == "required" and not reservation_done and user_id:
             run_sync_unit(

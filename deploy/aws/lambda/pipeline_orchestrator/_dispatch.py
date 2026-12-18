@@ -7,11 +7,12 @@ from typing import Any
 
 from _actions import (
     _extract_profile_action,
-    _ideation_action,
     _query_action,
 )
 from _artifacts import bounded_summary
+from _budget import SLICE_FLOOR_SECONDS, run_unit
 from _gap_step import _handle_gap_analysis
+from _ideation_step import _handle_ideation
 from _loop import _compute_status
 from _reservation_state import ReservationMode
 from _runtime import run
@@ -37,8 +38,9 @@ def dispatch_tool(
     reservation_mode: ReservationMode | None,
     gap_analysis_ran: bool,
     loop_index: int,
+    call_index: int,
 ) -> ToolResult:
-    """Route a single tool call to its action and return the result."""
+    """Route a single tool call, the ``call_index``-th of loop turn ``loop_index``."""
     name: str = call["name"]
     args: dict[str, Any] = call.get("arguments", {})
 
@@ -63,25 +65,43 @@ def dispatch_tool(
         )
 
     if name == "run_ideation":
-        return _handle_ideation(session, context, args, job_id, fresh_start)
+        call_id = f"{loop_index}-{call_index}"
+        return ToolResult(
+            result=_handle_ideation(session, context, args, job_id, fresh_start, call_id)
+        )
 
     if name == "query_knowledge_graph":
         q = str(args.get("question", ""))
-        r = context.step(
-            (lambda _, question=q: run(_query_action(question))),
-            name=f"query-{loop_index}",
+
+        async def _run_query(_deadline: Any, question: str = q) -> dict[str, Any]:
+            return {"answer": await _query_action(question)}
+
+        out = run_unit(
+            context,
+            f"query-{loop_index}-{call_index}",
+            _run_query,
+            floor=SLICE_FLOOR_SECONDS,
         )
-        return ToolResult(result=r)
+        if q:
+            session["query_answered"] = True
+        return ToolResult(result=str(out["answer"]))
 
     return ToolResult(result=f"Unknown tool: {name}")
 
 
 def _handle_stage(session: dict[str, Any], args: dict[str, Any]) -> ToolResult:
+    if session.get("selection_only"):
+        return ToolResult(
+            result="Cannot stage gap analysis on a selection-only request. Call run_ideation."
+        )
     domain = str(args.get("domain", ""))
     if not domain:
         return ToolResult(result="domain is required.")
     session["domain"] = domain
-    session["keep_findings"] = bool(args.get("keep_findings", False))
+    session["domain_ref"] = None
+    if not session.get("retention_confirmed"):
+        session["keep_findings"] = args.get("keep_findings") is True
+    session["gap_requested"] = True
     session["blocked_reason"] = None
     return ToolResult(
         result=f"Staged: domain={domain!r}, keep_findings={session['keep_findings']}.",
@@ -135,24 +155,3 @@ def _handle_gap(
         gap_ran=gap_result["ran"],
         reservation_done=bool(gap_result.get("reservation_done")),
     )
-
-
-def _handle_ideation(
-    session: dict[str, Any],
-    context: DurableContext,
-    args: dict[str, Any],
-    job_id: str,
-    fresh_start: bool,
-) -> ToolResult:
-    s_snap = dict(session)
-    a_snap = dict(args)
-    action: dict[str, Any] = context.step(
-        (
-            lambda _, s=s_snap, a=a_snap, jid=job_id, fs=fresh_start: run(
-                _ideation_action(jid, s, a, fs)
-            )
-        ),
-        name="ideation",
-    )
-    session.update(action["session_updates"])
-    return ToolResult(result=action["summary"])
