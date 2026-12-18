@@ -10,6 +10,7 @@ output separate from tool use, which not every provider combines well.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from whitespace.models.router import ModelRouter
@@ -58,6 +59,8 @@ async def run_tool_loop(
     toolkit: Toolkit,
     max_tool_calls: int,
     temperature: float = 0.0,
+    should_stop: Callable[[], bool] | None = None,
+    on_limit_reached: Callable[[], None] | None = None,
 ) -> str:
     """Let the model drive the toolkit; return a findings transcript.
 
@@ -86,14 +89,16 @@ async def run_tool_loop(
                 findings.append(result["content"])
             break
 
+        allowed = tool_calls[: max_tool_calls - calls_made]
         messages.append(
             {
                 "role": "assistant",
                 "content": result.get("content", ""),
-                "tool_calls": tool_calls,
+                "tool_calls": allowed,
             }
         )
-        for call in tool_calls:
+        stopped = False
+        for call in allowed:
             calls_made += 1
             try:
                 output = await toolkit.dispatch(call["name"], call["arguments"])
@@ -110,8 +115,15 @@ async def run_tool_loop(
                     "content": output,
                 }
             )
+            if should_stop is not None and should_stop():
+                stopped = True
+                break
+        if stopped:
+            break
     else:
         logger.info("run_tool_loop: cap of %d tool calls reached for %s", max_tool_calls, role)
+        if on_limit_reached is not None:
+            on_limit_reached()
 
     logger.info("run_tool_loop: role=%s used %d tool calls", role, calls_made)
     return "\n\n".join(findings) if findings else "(no findings gathered)"

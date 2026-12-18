@@ -11,7 +11,11 @@ from __future__ import annotations
 import logging
 
 from whitespace.agents._orchestrator_actions import OrchestratorActions
-from whitespace.agents._orchestrator_session import AnalysisSession, OrchestratorResult
+from whitespace.agents._orchestrator_session import (
+    AnalysisSession,
+    OrchestratorResult,
+    resolve_outcome,
+)
 from whitespace.agents._tool_loop import run_tool_loop
 from whitespace.models.router import ModelRouter
 
@@ -82,24 +86,41 @@ class OrchestratorAgent:
             toolkit=actions,
             max_tool_calls=_MAX_TOOL_CALLS,
             temperature=0.2,
+            should_stop=lambda: (
+                bool(actions.session.pending_questions) or actions.session.answers_applied
+            ),
+            on_limit_reached=lambda: setattr(actions.session, "limit_reached", True),
         )
         session = actions.session
-        if session.pending_questions:
-            status = "awaiting_answers"
-        elif session.proposals:
-            status = "done"
-        elif session.blocked_reason:
-            status = "blocked"
-        elif session.needs:
-            status = "awaiting_selection"
-        else:
-            status = "done"
+        current_needs = [] if session.needs_rehydrated else session.needs
+        gap_requested = (
+            session.gap_requested
+            if session.gap_requested is not None
+            else bool(
+                session.domain or session.doc_paths or session.profile_paths or session.fresh_start
+            )
+        )
+        status, reason = resolve_outcome(
+            has_pending_questions=bool(session.pending_questions),
+            has_proposals=bool(session.proposals),
+            has_fresh_needs=bool(current_needs),
+            blocked_reason=session.blocked_reason,
+            needs_rehydrated=session.needs_rehydrated,
+            gap_requested=gap_requested,
+            ideation_requested=bool(session.user_selected_titles),
+            gap_analysis_ran=session.gap_analysis_ran,
+            ideation_ran=session.ideation_ran,
+            query_answered=session.query_answered,
+            limit_reached=session.limit_reached,
+            answers_submitted=session.answers_submitted,
+            answers_applied=session.answers_applied,
+        )
         logger.info("OrchestratorAgent: finished status=%s narrative=%r", status, narrative[:200])
         return OrchestratorResult(
             status=status,
-            needs=session.needs,
+            needs=current_needs,
             proposals=session.proposals,
-            reason=session.blocked_reason,
+            reason=reason,
             questions=session.pending_questions,
             stage=session.pending_stage,
         )

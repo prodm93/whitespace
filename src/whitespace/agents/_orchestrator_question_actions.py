@@ -58,26 +58,35 @@ async def submit_answers(pipeline: Pipeline, session: AnalysisSession) -> str:
         logger.exception("submit_question_answers: continuing the paused run failed")
         raise TerminalToolError(str(exc)) from exc
     session.pending_questions = []
+    session.answers_applied = True
     session.blocked_reason = None
     if resumed.stage == "gap":
+        session.gap_run_id = resumed.gap_run_id
         session.needs = resumed.needs
+        session.gap_analysis_ran = True
+        session.needs_rehydrated = False
         titles = "; ".join(n.title for n in session.needs)
         return f"Gap analysis complete. {len(session.needs)} gaps found: {titles}"
     session.proposals = resumed.proposals
+    session.ideation_ran = True
     titles = "; ".join(p.title for p in session.proposals)
     return f"Ideation complete. {len(session.proposals)} proposals: {titles}"
 
 
 async def guard_new_run(pipeline: Pipeline, session: AnalysisSession) -> str | None:
-    """Refuse a new run while a pause is pending; a fresh start discards the pause first."""
+    """Refuse a new run while a pause is pending; a fresh start discards a prior pause once."""
+    if session.pending_questions:
+        return RUN_WAITING
     if await pipeline.pending_questions() is None:
+        session.fresh_pause_checked = True
         return None
-    if not session.fresh_start:
+    if not session.fresh_start or session.fresh_pause_checked:
         return _blocked(session, RUN_WAITING)
     try:
         await pipeline.discard_pending_questions()
     except QuestionRunBusy:
         return _blocked(session, RUN_IN_PROGRESS)
+    session.fresh_pause_checked = True
     return None
 
 
@@ -127,25 +136,34 @@ async def run_gap_stage(pipeline: Pipeline, s: AnalysisSession) -> str | None:
 async def run_ideation_stage(
     pipeline: Pipeline, s: AnalysisSession, chosen: list[UnmetNeed]
 ) -> str | None:
-    """Run ideation on the chosen needs into the session; a pause or a refusal returns its text."""
+    """Add one ideation call's proposals to the job's; a pause or a refusal returns its text.
+
+    Each call with questions runs under its own run ID, ``<job>-ideation-<n>``.
+    """
     assert s.profile is not None
+    s.ideation_calls += 1
     if not s.ask_questions:
-        s.proposals = await pipeline.ideate(
-            chosen, s.profile, gap_run_id=s.gap_run_id, fresh_start=s.fresh_start
+        s.proposals = s.proposals + await pipeline.ideate(
+            chosen,
+            s.profile,
+            gap_run_id=s.gap_run_id,
+            fresh_start=s.fresh_start,
+            job_id=s.run_id,
         )
         return None
     try:
         result = await pipeline.ideate_with_questions(
             chosen,
             s.profile,
-            run_id=s.run_id or None,
+            run_id=f"{s.run_id}-ideation-{s.ideation_calls}" if s.run_id else None,
             gap_run_id=s.gap_run_id,
             fresh_start=s.fresh_start,
             domain=s.domain,
+            job_id=s.run_id,
         )
     except (PauseAlreadyPending, QuestionRunBusy) as error:
         return refuse_run(s, error)
     if isinstance(result, PausedForQuestions):
         return record_pause(s, result)
-    s.proposals = result
+    s.proposals = s.proposals + result
     return None

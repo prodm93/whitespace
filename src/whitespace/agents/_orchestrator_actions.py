@@ -15,8 +15,12 @@ from whitespace.agents._orchestrator_question_actions import (
     run_ideation_stage,
     submit_answers,
 )
-from whitespace.agents._orchestrator_session import AnalysisSession
+from whitespace.agents._orchestrator_session import (
+    AnalysisSession,
+)
 from whitespace.agents._orchestrator_tool_defs import TOOL_DEFINITIONS
+from whitespace.agents._selection import SelectionRefusal, choose_needs, requested_titles
+from whitespace.agents._tool_loop import TerminalToolError
 
 if TYPE_CHECKING:
     from whitespace.agents._orchestrator_session import _StateWriter
@@ -37,7 +41,6 @@ class OrchestratorActions:
         self._pipeline = pipeline
         self._session = session
         self._state_writer = state_writer
-        self._gap_analysis_ran = False
 
     @property
     def session(self) -> AnalysisSession:
@@ -48,47 +51,42 @@ class OrchestratorActions:
 
     async def dispatch(self, name: str, arguments: dict[str, Any]) -> str:
         if name == "get_status":
-            return self._status()
+            return self._session.format_status()
         if name == "extract_profile":
             return await self._extract_profile()
         if name == "stage":
             return await self._stage(
                 str(arguments.get("domain", "")),
-                bool(arguments.get("keep_findings", False)),
+                arguments.get("keep_findings") is True,
             )
         if name == "run_gap_analysis":
             return await self._gap_analysis()
         if name == "run_ideation":
-            return await self._ideation(list(arguments.get("selected_titles", [])))
+            return await self._ideation(requested_titles(arguments))
         if name == "submit_question_answers":
             return await submit_answers(self._pipeline, self._session)
         if name == "query_knowledge_graph":
             question = str(arguments.get("question", ""))
-            return await self._pipeline.query(question) if question else "No question given."
+            if not question:
+                return "No question given."
+            answer = await self._pipeline.query(question)
+            self._session.query_answered = True
+            return answer
         return f"Unknown tool: {name}"
-
-    def _status(self) -> str:
-        s = self._session
-        return (
-            f"profile: {'ready' if s.profile else 'MISSING'}\n"
-            f"profile paths staged: {len(s.profile_paths)}\n"
-            f"domain: {s.domain or 'not staged'}\n"
-            f"keep_findings: {s.keep_findings}\n"
-            f"domain docs staged: {len(s.doc_paths)}\n"
-            f"gap results: {[n.title for n in s.needs] or 'none yet'}\n"
-            f"user-selected gaps: {s.user_selected_titles or 'none'}\n"
-            f"proposals: {len(s.proposals)}\n"
-            f"questions waiting for the user: {len(s.pending_questions)}\n"
-            f"answers ready to submit: {len(s.question_answers or [])}"
-        )
 
     async def _extract_profile(self) -> str:
         s = self._session
+        if refusal := s.mode_refusal():
+            return refusal
         if not s.profile_paths:
             msg = "No profile paths staged. Upload profile documents via /api/ingest first."
             s.blocked_reason = msg
             return msg
-        s.profile = await self._pipeline.extract_profile(s.profile_paths)
+        try:
+            s.profile = await self._pipeline.extract_profile(s.profile_paths)
+        except Exception as exc:
+            logger.exception("extract_profile: profile extraction failed")
+            raise TerminalToolError(str(exc)) from exc
         if self._state_writer is not None:
             self._state_writer.set_profile(s.profile)
         s.blocked_reason = None
@@ -97,11 +95,16 @@ class OrchestratorActions:
         return f"Profile extracted: {skills} hard skills, {domains} domain areas."
 
     async def _stage(self, domain: str, keep_findings: bool) -> str:
+        s = self._session
+        if refusal := s.mode_refusal():
+            return refusal
         if not domain:
             return "domain is required. Provide a patent domain string."
-        s = self._session
         s.domain = domain
+        if s.retention_confirmed:
+            keep_findings = s.keep_findings
         s.keep_findings = keep_findings
+        s.gap_requested = True
         if self._state_writer is not None:
             self._state_writer.set_pending_ingest(domain, s.doc_paths, keep_findings)
         s.blocked_reason = None
@@ -109,9 +112,16 @@ class OrchestratorActions:
 
     async def _gap_analysis(self) -> str:
         s = self._session
-        if (refusal := await guard_new_run(self._pipeline, s)) is not None:
+        if refusal := s.mode_refusal():
             return refusal
-        if self._gap_analysis_ran:
+        try:
+            refusal = await guard_new_run(self._pipeline, s)
+        except Exception as exc:
+            logger.exception("run_gap_analysis: pause guard failed")
+            raise TerminalToolError(str(exc)) from exc
+        if refusal is not None:
+            return refusal
+        if s.gap_analysis_ran:
             titles = "; ".join(n.title for n in s.needs)
             return f"Gap analysis already ran this job. {len(s.needs)} gaps: {titles}"
         if s.profile is None:
@@ -122,42 +132,52 @@ class OrchestratorActions:
             msg = "Cannot run: no domain. Call stage(domain=...) first."
             s.blocked_reason = msg
             return msg
-        self._gap_analysis_ran = True
-        if (stopped := await run_gap_stage(self._pipeline, s)) is not None:
+        try:
+            stopped = await run_gap_stage(self._pipeline, s)
+        except Exception as exc:
+            logger.exception("run_gap_analysis: gap stage failed")
+            raise TerminalToolError(str(exc)) from exc
+        if stopped is not None:
+            if s.pending_questions:
+                s.gap_analysis_ran = True
             return stopped
+        s.gap_analysis_ran = True
+        s.gap_run_id = s.run_id
+        s.needs_rehydrated = False
         s.blocked_reason = None
         titles = "; ".join(n.title for n in s.needs)
         return f"Gap analysis complete. {len(s.needs)} gaps found: {titles}"
 
-    async def _ideation(self, selected_titles: list[str]) -> str:
+    async def _ideation(self, selected_titles: set[str]) -> str:
         s = self._session
-        if (refusal := await guard_new_run(self._pipeline, s)) is not None:
+        if refusal := s.mode_refusal(allow_selection=True):
             return refusal
-        if not s.user_selected_titles:
-            return (
-                "Cannot run: gap selection must come from the user's confirmed "
-                "checkbox state, not from this tool. No sidecar was provided."
-            )
-        allowed = set(s.user_selected_titles)
-        requested = [t for t in selected_titles if t in allowed]
-        if not requested:
-            return (
-                f"None of the requested titles are in the user's confirmed "
-                f"selection {sorted(allowed)}. Check get_status."
-            )
-        if s.profile is None:
-            msg = "Cannot run: no profile."
-            s.blocked_reason = msg
-            return msg
-        if not s.needs:
-            msg = "Cannot run: no gap results yet. Run gap analysis first."
-            s.blocked_reason = msg
-            return msg
-        chosen = [n for n in s.needs if n.title in set(requested)]
-        if not chosen:
-            return "None of the allowed titles match the gap results. Check get_status."
-        if (stopped := await run_ideation_stage(self._pipeline, s, chosen)) is not None:
+        try:
+            refusal = await guard_new_run(self._pipeline, s)
+        except Exception as exc:
+            logger.exception("run_ideation: pause guard failed")
+            raise TerminalToolError(str(exc)) from exc
+        if refusal is not None:
+            return refusal
+        chosen = choose_needs(
+            s.user_selected_titles,
+            selected_titles,
+            s.needs,
+            title=lambda need: need.title,
+            has_profile=s.profile is not None,
+        )
+        if isinstance(chosen, SelectionRefusal):
+            if chosen.blocked:
+                s.blocked_reason = chosen.reason
+            return chosen.reason
+        try:
+            stopped = await run_ideation_stage(self._pipeline, s, chosen)
+        except Exception as exc:
+            logger.exception("run_ideation: ideation stage failed")
+            raise TerminalToolError(str(exc)) from exc
+        if stopped is not None:
             return stopped
+        s.ideation_ran = True
         s.blocked_reason = None
         titles = "; ".join(p.title for p in s.proposals)
         return f"Ideation complete. {len(s.proposals)} proposals: {titles}"
