@@ -23,7 +23,7 @@ _BY_ID = {
     "remove_episode",
     "clear_data",
 }
-_SEARCHES = {"search", "search_"}
+_SEARCHES = {"search"}
 _WRITES = {"add_episode", "add_episode_bulk"}
 _GRAPH_FILES = {"tools/graph/edges.py", "tools/graph/nodes.py", "agents/graph_agent.py"}
 
@@ -85,7 +85,7 @@ def test_the_source_tree_keeps_every_graph_call_in_one_group(path: str) -> None:
         ("self._graphiti.graphiti.search(query='q', group_ids=None)", "tools/graph/edges.py"),
         ("self._graphiti.graphiti.search(query='q', group_ids=[])", "tools/graph/edges.py"),
         ("self._graphiti.graphiti.search(query='q', group_ids=[a, b])", "tools/graph/edges.py"),
-        ("self._graphiti.graphiti.search_(query='q', group_ids=groups)", "tools/graph/nodes.py"),
+        ("self._graphiti.graphiti.search(query='q', group_ids=groups)", "tools/graph/nodes.py"),
         ("self._graphiti.graphiti.add_episode(name='n')", "agents/graph_agent.py"),
         ("self._graphiti.graphiti.add_episode(name='n', group_id=None)", "agents/graph_agent.py"),
         ("node.delete(driver)", "tools/graph/edges.py"),
@@ -106,10 +106,7 @@ def test_the_checker_rejects_a_call_that_can_cross_groups(call: str, path: str) 
     ("call", "path"),
     [
         ("self._graphiti.graphiti.search(query='q', group_ids=[group_id])", "tools/graph/edges.py"),
-        (
-            "self._graphiti.graphiti.search_(query='q', group_ids=[group_id])",
-            "tools/graph/nodes.py",
-        ),
+        ("self._graphiti.graphiti.search(query='q', group_ids=[group_id])", "tools/graph/nodes.py"),
         (
             "self._graphiti.graphiti.add_episode(name='n', group_id=group_id)",
             "agents/graph_agent.py",

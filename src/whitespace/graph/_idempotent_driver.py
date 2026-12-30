@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -35,8 +36,8 @@ _IDEMPOTENT_BULK_SAVE_QUERY: LiteralString = """
     SET n = {uuid: episode.uuid, name: episode.name, group_id: episode.group_id,
     source_description: episode.source_description, source: episode.source,
     content: episode.content, entity_edges: episode.entity_edges,
-    created_at: episode.created_at, valid_at: episode.valid_at,
-    ws_item_key: episode.ws_item_key}
+    episode_metadata: episode.episode_metadata, created_at: episode.created_at,
+    valid_at: episode.valid_at, ws_item_key: episode.ws_item_key}
     RETURN n.uuid AS uuid
 """
 
@@ -45,8 +46,8 @@ _IDEMPOTENT_SINGLE_SAVE_QUERY: LiteralString = """
     SET n = {uuid: $uuid, name: $name, group_id: $group_id,
     source_description: $source_description, source: $source,
     content: $content, entity_edges: $entity_edges,
-    created_at: $created_at, valid_at: $valid_at,
-    ws_item_key: $ws_item_key}
+    episode_metadata: $episode_metadata, created_at: $created_at,
+    valid_at: $valid_at, ws_item_key: $ws_item_key}
     RETURN n.uuid AS uuid
 """
 
@@ -110,6 +111,8 @@ class _IdempotentSession:
     async def execute_write(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         await self._driver.ensure_item_key_constraint(database=self._database)
 
+        # Neo4j reads the time limit of a transaction from attributes of its function.
+        @functools.wraps(func)
         async def _wrapped(tx: Any, *tx_args: Any, **tx_kwargs: Any) -> Any:
             return await func(_IdempotentTx(tx), *tx_args, **tx_kwargs)
 

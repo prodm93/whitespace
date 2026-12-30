@@ -98,7 +98,9 @@ class GraphEdgeTools:
             results = await self._graphiti.graphiti.search(
                 query=query,
                 group_ids=[group_id],
-                num_results=limit,
+                scope="edges",
+                reranker="rrf" if center_node_uuid is None else "node_distance",
+                limit=limit,
                 center_node_uuid=center_node_uuid,
             )
         except Exception:
@@ -110,7 +112,7 @@ class GraphEdgeTools:
             )
             return []
 
-        return _entity_edges_to_domain(results)
+        return _entity_edges_to_domain(results.edges)
 
 
 def _entity_edges_to_domain(results: list[Any]) -> list[Edge]:

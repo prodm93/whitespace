@@ -27,5 +27,7 @@ def make_runtime(client: LLMClient, model: str, small_model: str) -> LLMRuntime:
             extract_timestamps_batch=small,
         ),
         dedupe_edges=PromptRoutes.DedupeEdges(resolve_edge=small),
+        classify_entity_subtype=PromptRoutes.ClassifyEntitySubtype(classify=small),
+        classify_edge_subtype=PromptRoutes.ClassifyEdgeSubtype(classify=small),
     )
     return LLMRuntime(model=transport.model(model), routes=routes)

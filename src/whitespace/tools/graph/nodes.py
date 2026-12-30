@@ -8,8 +8,7 @@ Pure I/O. ``search_nodes`` delegates to Graphiti's hybrid node search.
 from __future__ import annotations
 
 import logging
-
-from graphiti_core.search.search_config_recipes import NODE_HYBRID_SEARCH_RRF
+from typing import Any
 
 from whitespace.domain import Node
 from whitespace.graph.graphiti_client import GraphitiClient
@@ -48,31 +47,17 @@ class GraphNodeTools:
         limit: int = 10,
     ) -> list[Node]:
         """Hybrid search for entity nodes within ``group_id``."""
-        config = NODE_HYBRID_SEARCH_RRF.model_copy(deep=True)
-        config.limit = limit
         try:
-            results = await self._graphiti.graphiti.search_(
+            results = await self._graphiti.graphiti.search(
                 query=query,
-                config=config,
                 group_ids=[group_id],
+                scope="nodes",
+                limit=limit,
             )
         except Exception:
             logger.exception("search_nodes failed for query=%r group=%s", query, group_id)
             return []
-        nodes: list[Node] = []
-        for entity in results.nodes:
-            nodes.append(
-                Node(
-                    id=entity.uuid,
-                    labels=tuple(entity.labels or ()),
-                    name=entity.name,
-                    properties={
-                        "summary": getattr(entity, "summary", "") or "",
-                        **dict(getattr(entity, "attributes", {}) or {}),
-                    },
-                )
-            )
-        return nodes
+        return [_node(entity) for entity in results.nodes]
 
     async def find_entity_by_name(
         self,
@@ -135,3 +120,15 @@ class GraphNodeTools:
             )
             return {}
         return {row["uuid"]: row.get("name") or "" for row in rows if row.get("uuid")}
+
+
+def _node(entity: Any) -> Node:
+    return Node(
+        id=entity.uuid,
+        labels=tuple(entity.labels or ()),
+        name=entity.name,
+        properties={
+            "summary": getattr(entity, "summary", "") or "",
+            **dict(getattr(entity, "attributes", {}) or {}),
+        },
+    )
