@@ -119,7 +119,7 @@ async def test_a_failed_graphiti_build_still_lets_close_close_both_clients(
         await client.initialise()
     await client.close()
 
-    assert closes.names == ["runtime", "agent runtime"]
+    assert closes.names == ["driver", "runtime", "agent runtime"]
 
 
 async def test_a_failed_agent_runtime_build_lets_close_close_the_runtime_client(

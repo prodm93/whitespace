@@ -10,6 +10,7 @@ from _graphiti_fakes import CloseRecorder, install_graphiti_fakes
 from _loop_helpers import drive
 
 from whitespace.config import Config
+from whitespace.graph import graphiti_client as module
 from whitespace.graph.graphiti_client import GraphitiClient
 
 
@@ -114,3 +115,39 @@ def test_graphiti_gets_the_real_wrappers_with_the_http_clients_built_here(
     assert [wrapper.client.name for wrapper in wrappers] == ["model", "embedder", "reranker"]
     drive(client.close)
     assert closes.names == _ALL
+
+
+@pytest.mark.parametrize("error", [ValueError("refused"), asyncio.CancelledError()])
+@pytest.mark.protects("interrupted-close-finishes-the-cleanup")
+def test_a_graphiti_that_cannot_be_built_still_leaves_its_driver_to_close(
+    monkeypatch: Any, error: BaseException
+) -> None:
+    def refuse(**_kwargs: Any) -> None:
+        raise error
+
+    closes = CloseRecorder()
+    install_graphiti_fakes(monkeypatch, closes)
+    monkeypatch.setattr(module, "Graphiti", refuse)
+    client = _client()
+
+    with pytest.raises(type(error)):
+        drive(client.initialise)
+    drive(client.close)
+
+    assert closes.names == ["driver", "model", "embedder", "reranker"]
+
+
+def test_a_service_that_cannot_be_built_leaves_the_earlier_ones_to_close(monkeypatch: Any) -> None:
+    def refuse(**_kwargs: Any) -> None:
+        raise ValueError("refused")
+
+    closes = CloseRecorder()
+    install_graphiti_fakes(monkeypatch, closes)
+    monkeypatch.setattr(module, "OpenAIRerankerClient", refuse)
+    client = _client()
+
+    with pytest.raises(ValueError, match="refused"):
+        drive(client.initialise)
+    drive(client.close)
+
+    assert closes.names == ["model", "embedder", "reranker"]

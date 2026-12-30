@@ -52,46 +52,42 @@ class GraphitiClient:
 
         if self._config.mode == "saas":
             llm, embedder, reranker = self._bedrock_components()
-            self._start(self._driver(), llm, embedder, reranker)
+            self._start(llm, embedder, reranker)
             return
 
         api_key = self._config.openrouter_api_key
         if not api_key:
             raise RuntimeError("OpenRouter API key is not configured")
 
-        driver = self._driver()
-        model_http = AsyncOpenAI(api_key=api_key, base_url=_OPENROUTER_BASE_URL)
-        embedder_http = AsyncOpenAI(api_key=api_key, base_url=_OPENROUTER_BASE_URL)
-        reranker_http = AsyncOpenAI(api_key=api_key, base_url=_OPENROUTER_BASE_URL)
         llm_client = OpenAIClient(
             config=LLMConfig(
                 api_key=api_key,
                 model=self._config.graphiti_model,
                 base_url=_OPENROUTER_BASE_URL,
             ),
-            client=model_http,
+            client=self._openrouter_http("Graphiti model client", api_key),
         )
-        embedder = OpenAIEmbedder(
+        openai_embedder = OpenAIEmbedder(
             config=OpenAIEmbedderConfig(
                 api_key=api_key,
                 base_url=_OPENROUTER_BASE_URL,
             ),
-            client=embedder_http,
+            client=self._openrouter_http("Graphiti embedder client", api_key),
         )
         cross_encoder = OpenAIRerankerClient(
             config=LLMConfig(
                 api_key=api_key,
                 base_url=_OPENROUTER_BASE_URL,
             ),
-            client=reranker_http,
+            client=self._openrouter_http("Graphiti reranker client", api_key),
         )
+        self._start(llm_client, openai_embedder, cross_encoder)
 
-        self._start(driver, llm_client, embedder, cross_encoder)
-        self._http_closers = [
-            ("Graphiti model client", model_http.close),
-            ("Graphiti embedder client", embedder_http.close),
-            ("Graphiti reranker client", reranker_http.close),
-        ]
+    def _openrouter_http(self, name: str, api_key: str) -> AsyncOpenAI:
+        """A client for OpenRouter; its close is recorded as soon as it is built."""
+        client = AsyncOpenAI(api_key=api_key, base_url=_OPENROUTER_BASE_URL)
+        self._http_closers.append((name, client.close))
+        return client
 
     def _driver(self) -> Neo4jDriver:
         return Neo4jDriver(
@@ -103,18 +99,23 @@ class GraphitiClient:
 
     def _start(
         self,
-        driver: Neo4jDriver,
         llm_client: LLMClient,
         embedder: EmbedderClient,
         cross_encoder: CrossEncoderClient,
     ) -> None:
+        """Build Graphiti over a new driver; if that fails, the driver is left for ``close``."""
         logger.info("GraphitiClient: initialising")
-        self._graphiti = Graphiti(
-            graph_driver=driver,
-            llm_client=llm_client,
-            embedder=embedder,
-            cross_encoder=cross_encoder,
-        )
+        driver = self._driver()
+        try:
+            self._graphiti = Graphiti(
+                graph_driver=driver,
+                llm_client=llm_client,
+                embedder=embedder,
+                cross_encoder=cross_encoder,
+            )
+        except BaseException:
+            self._http_closers.insert(0, ("Graphiti driver", driver.close))
+            raise
 
     def _bedrock_components(self) -> tuple[LLMClient, EmbedderClient, CrossEncoderClient]:
         """Build the two Bedrock clients and the three adapters over them.
