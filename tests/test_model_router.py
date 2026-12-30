@@ -36,6 +36,8 @@ class FakeProviderFactory:
         response_format,
         tools=None,
         tool_choice=None,
+        *,
+        guard=None,
     ):
         response = self.responses[self.index]
         self.index += 1

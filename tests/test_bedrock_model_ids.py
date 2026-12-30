@@ -81,5 +81,9 @@ def test_every_registry_model_has_an_openrouter_name() -> None:
     assert [model_id for model_id in _registry_ids() if model_id not in _OPENROUTER_MODEL_MAP] == []
 
 
+def test_no_openrouter_name_is_one_that_openrouter_dropped() -> None:
+    assert "moonshotai/kimi-k2-thinking" not in _OPENROUTER_MODEL_MAP.values()
+
+
 def test_the_registry_uses_none_of_the_ids_that_aws_does_not_list() -> None:
     assert sorted(set(_registry_ids()) & _IDS_AWS_DOES_NOT_LIST) == []

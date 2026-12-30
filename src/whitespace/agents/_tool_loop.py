@@ -13,6 +13,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from whitespace.models.dispatch_guard import DispatchGuard
 from whitespace.models.router import ModelRouter
 
 logger = logging.getLogger(__name__)
@@ -61,12 +62,16 @@ async def run_tool_loop(
     temperature: float = 0.0,
     should_stop: Callable[[], bool] | None = None,
     on_limit_reached: Callable[[], None] | None = None,
+    guard: DispatchGuard | None = None,
+    on_turn: Callable[[], None] | None = None,
+    on_close: Callable[[str], None] | None = None,
 ) -> str:
     """Let the model drive the toolkit; return a findings transcript.
 
     The transcript records every call and its result, plus the model's
     closing text. The model stops the loop itself by not calling tools;
-    the cap is a guard, not the expected exit.
+    the cap is a guard, not the expected exit. ``guard`` limits the start of
+    each model call, and ``on_close`` receives the closing text on its own.
     """
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system_prompt},
@@ -82,13 +87,18 @@ async def run_tool_loop(
             messages=messages,
             temperature=temperature,
             tools=tools,
+            guard=guard,
         )
         tool_calls = result.get("tool_calls") or []
         if not tool_calls:
             if result.get("content"):
                 findings.append(result["content"])
+                if on_close is not None:
+                    on_close(result["content"])
             break
 
+        if on_turn is not None:
+            on_turn()
         allowed = tool_calls[: max_tool_calls - calls_made]
         messages.append(
             {

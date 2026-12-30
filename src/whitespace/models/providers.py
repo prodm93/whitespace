@@ -14,6 +14,7 @@ from openai import (
 
 from whitespace.config import Config
 from whitespace.models.bedrock_provider import call_bedrock
+from whitespace.models.dispatch_guard import DispatchGuard
 from whitespace.models.openrouter_provider import call_openrouter
 from whitespace.models.registry import ModelEntry
 
@@ -28,7 +29,8 @@ _OPENROUTER_MODEL_MAP: dict[str, str] = {
     "openai.gpt-5.4": "openai/gpt-5.4",
     "deepseek.v3.2": "deepseek/deepseek-v3.2",
     "zai.glm-5": "z-ai/glm-5",
-    "moonshot.kimi-k2-thinking": "moonshotai/kimi-k2-thinking",
+    # OpenRouter no longer has kimi-k2-thinking, and kimi-k2.5 ends there on 26 January 2027.
+    "moonshot.kimi-k2-thinking": "moonshotai/kimi-k2.6",
     "mistral.mistral-large-3-675b-instruct": "mistralai/mistral-large-2512",
     "amazon.nova-micro-v1:0": "amazon/nova-micro-v1",
     "amazon.nova-2-lite-v1:0": "amazon/nova-2-lite-v1",
@@ -104,6 +106,8 @@ class ProviderFactory:
         response_format: dict[str, Any] | None,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = None,
+        *,
+        guard: DispatchGuard | None = None,
     ) -> dict[str, Any]:
         if self._config.mode == "saas":
             return await call_bedrock(
@@ -115,6 +119,7 @@ class ProviderFactory:
                 response_format,
                 tools,
                 tool_choice,
+                guard=guard,
             )
         return await call_openrouter(
             self._get_openrouter_client(),
@@ -125,4 +130,5 @@ class ProviderFactory:
             response_format,
             tools,
             tool_choice,
+            guard=guard,
         )

@@ -8,6 +8,7 @@ from typing import Any
 
 from openai import AsyncOpenAI
 
+from whitespace.models.dispatch_guard import DispatchGuard
 from whitespace.models.registry import ModelEntry
 
 logger = logging.getLogger(__name__)
@@ -94,6 +95,8 @@ async def call_openrouter(
     response_format: dict[str, Any] | None,
     tools: list[dict[str, Any]] | None,
     tool_choice: str | None,
+    *,
+    guard: DispatchGuard | None = None,
 ) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "model": model_id,
@@ -108,6 +111,8 @@ async def call_openrouter(
         if tool_choice is not None:
             kwargs["tool_choice"] = to_openai_tool_choice(tool_choice)
 
+    if guard is not None:
+        guard.check()
     response = await client.chat.completions.create(**kwargs)
     choice = response.choices[0]
     usage = response.usage

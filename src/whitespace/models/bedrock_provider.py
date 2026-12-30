@@ -11,6 +11,7 @@ import asyncio
 import logging
 from typing import Any
 
+from whitespace.models.dispatch_guard import DispatchGuard
 from whitespace.models.registry import ModelEntry
 
 logger = logging.getLogger(__name__)
@@ -120,6 +121,8 @@ async def call_bedrock(
     response_format: dict[str, Any] | None,
     tools: list[dict[str, Any]] | None,
     tool_choice: str | None,
+    *,
+    guard: DispatchGuard | None = None,
 ) -> dict[str, Any]:
     """Invoke ``model`` through the Converse API; the result names ``entry.model_id``.
 
@@ -129,7 +132,8 @@ async def call_bedrock(
 
     The client makes one attempt only. Throttling, timeouts, an unavailable
     service and connection failures are raised as the built-in
-    ``ConnectionError`` so that the caller's retry policy sees them.
+    ``ConnectionError`` so that the caller's retry policy sees them. ``guard`` is
+    checked in the worker thread, which can start long after this call.
     """
     from botocore.exceptions import ClientError, ReadTimeoutError
     from botocore.exceptions import ConnectionError as BotoConnectionError
@@ -145,8 +149,13 @@ async def call_bedrock(
     if tools:
         kwargs["toolConfig"] = to_tool_config(tools, tool_choice)
 
+    def converse() -> Any:
+        if guard is not None:
+            guard.check()
+        return client.converse(**kwargs)
+
     try:
-        response = await asyncio.to_thread(client.converse, **kwargs)
+        response = await asyncio.to_thread(converse)
     except ClientError as exc:
         if exc.response.get("Error", {}).get("Code") in _TRANSIENT_ERROR_CODES:
             raise ConnectionError(str(exc)) from exc
