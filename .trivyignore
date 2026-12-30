@@ -51,6 +51,17 @@ CVE-2026-119379 exp:2027-02-07
 # https://security-tracker.debian.org/tracker/CVE-2026-119586
 CVE-2026-119586 exp:2027-02-07
 
+# libsqlite3-0 3.46.1-7+deb13u2: two heap buffer overflows in FTS5 (NEAR
+# queries on tables with 64 KiB pages; prefix queries on a crafted index).
+# Exploitation requires attacker-controlled SQL or a crafted database file.
+# WhiteSpace accepts neither and defines no FTS5 table. Debian marks both
+# no-dsa (minor) for Debian 13 and has no fixed version in any release.
+# https://security-tracker.debian.org/tracker/CVE-2026-154739
+CVE-2026-154739 exp:2027-02-07
+
+# https://security-tracker.debian.org/tracker/CVE-2026-154740
+CVE-2026-154740 exp:2027-02-07
+
 # dpkg 1.22.22: directory traversal in dpkg-source when unpacking 3.0 (quilt)
 # source packages with attacker-controlled symlinks in .pc/. Our container
 # does not install dpkg-source or unpack Debian source packages. Fixed in
@@ -109,6 +120,13 @@ CVE-2026-16742 exp:2027-02-07
 # it Low. Debian 13 has no stable fix; fixed upstream in OpenSSL 3.5.10.
 # https://security-tracker.debian.org/tracker/CVE-2026-124709
 CVE-2026-124709 exp:2027-02-07
+
+# glibc (libc6, libc-bin) 2.41-12+deb13u6: buffer overflow when wide text is
+# converted under the CP1255 character set, which only the yi_US locale uses.
+# Our images run with C.UTF-8 and do not contain that locale. Debian 13 marks
+# this no-dsa (minor) and has no stable fix; fixed in Debian unstable 2.43-10.
+# https://security-tracker.debian.org/tracker/CVE-2026-146838
+CVE-2026-146838 exp:2027-02-07
 
 
 # ============================================================================
