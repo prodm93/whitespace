@@ -20,6 +20,8 @@ from _saas_helpers import (
 )
 from _upload_key_cases import NOT_A_LIST, NOT_OWNED_KEYS, OWN_KEY
 
+_REFUSED = "A file of this run is not one of your uploads. Upload the documents again."
+
 
 @pytest.mark.protects("upload-key-owner-only")
 def test_an_own_upload_key_is_owned() -> None:
@@ -43,7 +45,7 @@ async def test_a_foreign_key_is_refused_before_any_download(monkeypatch: Any) ->
     boto3 = MagicMock()
     monkeypatch.setitem(sys.modules, "boto3", boto3)
 
-    with pytest.raises(UploadPathError, match="^Invalid upload path$"):
+    with pytest.raises(UploadPathError, match="not one of your uploads"):
         await localise_paths([OWN_KEY, "uploads/user_b/abc_cv.pdf"], "user_a")
     assert boto3.client.return_value.get_object.call_count == 0
 
@@ -98,10 +100,10 @@ def test_a_job_that_names_a_foreign_upload_fails_before_the_run_opens(
     ctx = FakeDurableContext()
     event = _evt("j1", "Run gaps", user_id="u1", **{field: ["uploads/u2/cv.pdf"]})
 
-    with pytest.raises(ValueError, match="^Invalid upload path$"):
+    with pytest.raises(ValueError, match="not one of your uploads"):
         handler.handler(event, ctx)
 
-    set_status.assert_called_once_with("j1", "failed", error="Invalid upload path")
+    set_status.assert_called_once_with("j1", "failed", error=_REFUSED)
     cleanup.assert_called_once_with("u1", "j1")
     assert boto3.client.return_value.get_object.call_count == 0
     publish.assert_not_called()
@@ -162,10 +164,10 @@ def test_a_job_whose_upload_field_is_not_a_list_fails_before_the_run_opens(
     monkeypatch.setattr(_failure, "_set_status", set_status)
     event = {"job_id": "j1", "payload": {"intent": "Run gaps", "user_id": "u1", field: value}}
 
-    with pytest.raises(ValueError, match="^Invalid upload path$"):
+    with pytest.raises(ValueError, match="not one of your uploads"):
         handler.handler(event, FakeDurableContext())
 
-    set_status.assert_called_once_with("j1", "failed", error="Invalid upload path")
+    set_status.assert_called_once_with("j1", "failed", error=_REFUSED)
     cleanup.assert_called_once_with("u1", "j1")
     open_run.assert_not_called()
     assert boto3.client.return_value.get_object.call_count == 0

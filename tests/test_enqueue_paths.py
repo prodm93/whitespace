@@ -42,7 +42,9 @@ def test_a_foreign_key_is_refused_before_any_aws_call(monkeypatch: Any, field: s
     response = enqueue_handler.handler(_auth_event("user_a", "free", body), None)
 
     assert response["statusCode"] == 400
-    assert json.loads(response["body"]) == {"error": "Invalid upload path"}
+    assert json.loads(response["body"]) == {
+        "error": "A file of this run is not one of your uploads. Upload the documents again."
+    }
     assert fb.resource.call_count == 0
     assert fb.client.call_count == 0
 

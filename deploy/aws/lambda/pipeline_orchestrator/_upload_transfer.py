@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import re
 import uuid
 from typing import Any
 
@@ -13,6 +14,7 @@ from _deadline import check_deadline
 logger = logging.getLogger(__name__)
 
 _CHUNK_BYTES = 1024 * 1024
+_KEY_ID = re.compile(r"^[0-9a-f]{32}_")
 
 
 class UploadPathError(ValueError):
@@ -25,6 +27,12 @@ class UploadSizeLimitError(UploadPathError):
 
 class UploadIdentityError(UploadPathError):
     """An uploaded object changed or did not match its verified identity and length."""
+
+
+def refused_upload(key: str, reason: str) -> UploadIdentityError:
+    """The error for an upload that cannot be used, with the name that the user gave the file."""
+    name = _KEY_ID.sub("", key.rsplit("/", 1)[-1])
+    return UploadIdentityError(f"The uploaded file {name} {reason}. Upload the documents again.")
 
 
 def prune_unused_uploads(root_dir: str, keep: set[str]) -> None:
@@ -61,7 +69,7 @@ def download_verified(
         code = str(exc.response.get("Error", {}).get("Code", ""))
         status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
         if code == "PreconditionFailed" or status == 412:
-            raise UploadIdentityError(f"Upload changed during job: {key}") from exc
+            raise refused_upload(key, "changed after the run started") from exc
         raise
     body = response["Body"]
     tmp_path = f"{local_path}.{uuid.uuid4().hex}.part"
@@ -69,7 +77,7 @@ def download_verified(
     try:
         got_etag = response.get("ETag")
         if expected_etag and isinstance(got_etag, str) and got_etag != expected_etag:
-            raise UploadIdentityError(f"Upload ETag mismatch for {key}")
+            raise refused_upload(key, "is not the version that was checked")
         with open(tmp_path, "wb") as handle:
             if hasattr(body, "iter_chunks"):
                 chunks = body.iter_chunks(chunk_size=_CHUNK_BYTES)
@@ -81,10 +89,10 @@ def download_verified(
                     break
                 written += len(chunk)
                 if written > expected_size:
-                    raise UploadIdentityError(f"Upload exceeded verified size for {key}")
+                    raise refused_upload(key, "is larger than when it was checked")
                 handle.write(chunk)
         if written != expected_size:
-            raise UploadIdentityError(f"Upload length mismatch for {key}")
+            raise refused_upload(key, "could not be read to its end")
         os.replace(tmp_path, local_path)
     except BaseException:
         with contextlib.suppress(OSError):

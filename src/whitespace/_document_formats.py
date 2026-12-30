@@ -1,9 +1,10 @@
-"""Upload formats supported by profile extraction and graph ingestion."""
+"""Upload formats supported by profile extraction and graph ingestion, and why one is refused."""
 
 from pathlib import Path
 
 PROFILE_EXTENSIONS = frozenset({".pdf", ".docx", ".txt", ".csv", ".xlsx"})
 DOMAIN_EXTENSIONS = PROFILE_EXTENSIONS | {".json"}
+FOREIGN_UPLOAD = "A file of this run is not one of your uploads. Upload the documents again."
 UNSUPPORTED_DOCUMENT = (
     "Unsupported document format. Choose PDF, DOCX, TXT, CSV or XLSX. "
     "JSON is for domain documents only."

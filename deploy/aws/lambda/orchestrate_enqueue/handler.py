@@ -18,7 +18,11 @@ import logging
 import os
 import uuid
 
-from whitespace._document_formats import UNSUPPORTED_DOCUMENT, supported_document
+from whitespace._document_formats import (
+    FOREIGN_UPLOAD,
+    UNSUPPORTED_DOCUMENT,
+    supported_document,
+)
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -76,7 +80,7 @@ def handler(event: dict, context: object) -> dict:
     for field, kind in (("profile_paths", "profile"), ("doc_paths", "domain")):
         keys = body.get(field, [])
         if not owned_keys(keys, user_id):
-            return _response(400, {"error": "Invalid upload path"})
+            return _response(400, {"error": FOREIGN_UPLOAD})
         if any(not supported_document(key, kind) for key in keys):
             return _response(400, {"error": UNSUPPORTED_DOCUMENT})
 

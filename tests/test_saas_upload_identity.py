@@ -172,7 +172,7 @@ async def test_etag_mismatch_closes_s3_streaming_body(monkeypatch: Any, tmp_path
     monkeypatch.setitem(sys.modules, "boto3", boto3)
     monkeypatch.setattr(_uploads, "_TMP_ROOT", str(tmp_path))
 
-    with pytest.raises(_uploads.UploadIdentityError, match="ETag mismatch"):
+    with pytest.raises(_uploads.UploadIdentityError, match="not the version that was checked"):
         await _uploads.localise_paths(["uploads/u1/doc.pdf"], "u1")
 
     assert body.closed

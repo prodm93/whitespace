@@ -40,6 +40,8 @@ from whitespace.timebox import TimeBoxExceeded, within
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
+_AGAIN = "Try again; if this happens again, report it as a fault."
+
 Action = Callable[[Deadline], Coroutine[Any, Any, dict[str, Any]]]
 
 
@@ -57,12 +59,15 @@ def _run_with_handover(
     while result.get("handover"):
         handovers += 1
         if handovers > MAX_HANDOVERS:
-            raise HandoverError(f"Step {name} found too little time {handovers} times in a row")
+            raise HandoverError(
+                f"The step {name!r} could not start in the time that was left, {handovers} "
+                f"times in a row. {_AGAIN}"
+            )
         seconds = 1 if handovers == 1 else int(result["remaining"]) + 5
         context.wait(Duration.from_seconds(seconds), name=f"{name}_handover{handovers}")
         result = context.step(body, name=f"{name}_again{handovers}", config=_step_config())
     if result.get("timed_out"):
-        raise StageTimeoutError(name)
+        raise StageTimeoutError(f"The step {name!r} took too long and was stopped. {_AGAIN}")
     terminal = result.get("terminal_error")
     if isinstance(terminal, dict):
         kind, msg = terminal.get("type"), str(terminal.get("message", ""))
@@ -188,6 +193,7 @@ def run_slices(context: DurableContext, name: str, action: SliceAction) -> list[
         given = before["next"] if before is not None else 0
         stalls = stalls + 1 if result["next"] == given else 0
         if stalls >= 2:
-            raise NoProgressError(f"{name} made no progress twice at {given}")
+            logger.error("Step %s made no progress twice at %s", name, given)
+            raise NoProgressError(f"The step {name!r} stopped making progress. {_AGAIN}")
         before = result
-    raise NoProgressError(f"{name} passed {MAX_SLICES} slices")
+    raise NoProgressError(f"The step {name!r} did not end after {MAX_SLICES} parts. {_AGAIN}")

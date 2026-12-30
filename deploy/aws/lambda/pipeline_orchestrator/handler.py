@@ -29,6 +29,7 @@ from _runtime import finish_run, open_run, prepare_run
 from _uploads import UploadPathError, check_upload_sizes, owned_keys, upload_keys
 from aws_durable_execution_sdk_python import DurableContext, durable_execution
 
+from whitespace._document_formats import FOREIGN_UPLOAD
 from whitespace.agents._selection import SAVED_RUN_CHANGED
 from whitespace.agents.orchestrator_agent import _SYSTEM_PROMPT
 
@@ -71,7 +72,7 @@ def handler(event: dict, context: DurableContext) -> dict:
 
         for field in ("profile_paths", "doc_paths"):
             if not owned_keys(payload.get(field, []), user_id):
-                raise UploadPathError("Invalid upload path")
+                raise UploadPathError(FOREIGN_UPLOAD)
 
         combined_uploads = upload_keys(payload)
         upload_manifest: dict[str, dict[str, Any]] = {}

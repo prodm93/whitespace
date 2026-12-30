@@ -53,7 +53,8 @@ def _upload_refusal(payload: dict[str, Any]) -> str | None:
 
 
 def register_handlers(queue: LocalAsyncQueue) -> None:
-    from whitespace.api.state import CredentialsNotSet, app_state
+    from whitespace.api._pipeline_start import CredentialsNotSet
+    from whitespace.api.state import app_state
 
     async def handle_ingest(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         profile_paths: list[str] = payload.get("profile_paths", [])

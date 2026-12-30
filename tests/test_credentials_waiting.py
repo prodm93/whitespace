@@ -15,6 +15,7 @@ from whitespace.api.routes import _credentials_env
 from whitespace.api.state import AppState
 from whitespace.config import Config
 from whitespace.domain import JobStatus
+from whitespace.orchestration._pipeline_lifecycle import PipelineLifecycleMixin
 from whitespace.orchestration._question_pause import QuestionPauseShell
 from whitespace.orchestration._question_runs import QuestionRuns
 from whitespace.queue.local_queue import LocalAsyncQueue
@@ -384,3 +385,166 @@ async def test_an_empty_optional_key_that_is_not_set_counts_as_unchanged(
     assert await state.submit_credentials({**_OLD, "EXA_API_KEY": ""}) == "unchanged"
 
     assert await _built(state) is pipeline
+
+
+class StartingPipeline(PipelineLifecycleMixin):
+    """A pipeline with its own clients; the call named ``fails_at`` raises ``error``."""
+
+    _owns_shared = True
+
+    def __init__(
+        self,
+        fails_at: str = "",
+        error: BaseException | None = None,
+        *,
+        hold: str = "",
+        close_error: Exception | None = None,
+    ) -> None:
+        self.calls: list[str] = []
+        self.held, self.release = asyncio.Event(), asyncio.Event()
+        self._fails_at, self._error, self._hold = fails_at, error, hold
+        self._close_error = close_error
+        self._neo4j = _Client("neo4j", self)  # type: ignore[assignment]
+        self._graphiti = _Client("graphiti", self)  # type: ignore[assignment]
+
+    async def record(self, call: str) -> None:
+        self.calls.append(call)
+        if call == self._hold:
+            self.held.set()
+            await self.release.wait()
+        if call == self._fails_at and self._error is not None:
+            raise self._error
+
+    async def close(self) -> None:
+        await super().close()
+        if self._close_error is not None:
+            raise self._close_error
+
+
+class _Client:
+    def __init__(self, name: str, pipeline: StartingPipeline) -> None:
+        self._name, self._pipeline = name, pipeline
+
+    async def connect(self) -> None:
+        await self._pipeline.record(f"{self._name}.connect")
+
+    async def initialise(self) -> None:
+        await self._pipeline.record(f"{self._name}.initialise")
+
+    async def close(self) -> None:
+        await self._pipeline.record(f"{self._name}.close")
+
+
+def _builds(monkeypatch: pytest.MonkeyPatch, *candidates: StartingPipeline | Exception) -> None:
+    """Each build takes the next candidate; an error in its place is raised by the build."""
+    left = list(candidates)
+
+    def build(*_a: Any, **_kw: Any) -> StartingPipeline:
+        candidate = left.pop(0)
+        if isinstance(candidate, Exception):
+            raise candidate
+        return candidate
+
+    monkeypatch.setattr("whitespace.api.state.Pipeline.from_config", build)
+
+
+_CLOSED = ["graphiti.close", "neo4j.close"]
+
+
+@pytest.mark.parametrize(
+    ("fails_at", "error", "before"),
+    [
+        ("neo4j.connect", OSError("database is down"), ["neo4j.connect"]),
+        ("graphiti.initialise", RuntimeError("no key"), ["neo4j.connect", "graphiti.initialise"]),
+        ("neo4j.connect", asyncio.CancelledError(), ["neo4j.connect"]),
+    ],
+)
+async def test_a_pipeline_that_does_not_start_is_closed_and_the_next_job_builds_a_new_one(
+    state: AppState,
+    monkeypatch: pytest.MonkeyPatch,
+    fails_at: str,
+    error: BaseException,
+    before: list[str],
+) -> None:
+    failed, ready = StartingPipeline(fails_at, error), StartingPipeline()
+    _builds(monkeypatch, failed, ready)
+
+    with pytest.raises(type(error)) as raised:
+        await _built(state)
+
+    assert raised.value is error
+    assert failed.calls == [*before, *_CLOSED]
+    assert state._users == 0
+    assert await state.submit_credentials(dict(_OLD)) == "unchanged"
+    assert await _built(state) is ready
+    assert await _built(state) is ready
+    assert ready.calls == ["neo4j.connect", "graphiti.initialise"]
+
+
+async def test_a_pipeline_that_cannot_be_built_leaves_the_next_job_a_fresh_start(
+    state: AppState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ready = StartingPipeline()
+    _builds(monkeypatch, ValueError("bad registry"), ready)
+
+    with pytest.raises(ValueError, match="bad registry"):
+        await _built(state)
+
+    assert await _built(state) is ready
+
+
+async def test_a_failed_close_does_not_hide_why_the_pipeline_did_not_start(
+    state: AppState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    down = OSError("database is down")
+    failed = StartingPipeline("neo4j.connect", down, close_error=RuntimeError("close failed"))
+    ready = StartingPipeline()
+    _builds(monkeypatch, failed, ready)
+
+    with pytest.raises(OSError, match="database is down"):
+        await _built(state)
+
+    assert failed.calls == ["neo4j.connect", *_CLOSED]
+    assert await _built(state) is ready
+
+
+@pytest.mark.parametrize("held_at", ["neo4j.connect", "neo4j.close"])
+async def test_a_job_stopped_while_the_pipeline_starts_or_closes_leaves_nothing_behind(
+    state: AppState, monkeypatch: pytest.MonkeyPatch, held_at: str
+) -> None:
+    error = OSError("database is down") if held_at == "neo4j.close" else None
+    failed = StartingPipeline("neo4j.connect", error, hold=held_at)
+    ready = StartingPipeline()
+    _builds(monkeypatch, failed, ready)
+    job = asyncio.create_task(_built(state))
+    await asyncio.wait_for(failed.held.wait(), 2)
+
+    job.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    assert failed.calls == ["neo4j.connect", *_CLOSED]
+    assert state._users == 0
+    assert await _built(state) is ready
+
+
+@pytest.mark.parametrize("starts", [True, False])
+async def test_a_job_that_waits_for_the_start_never_gets_a_pipeline_that_failed(
+    state: AppState, monkeypatch: pytest.MonkeyPatch, starts: bool
+) -> None:
+    error = None if starts else OSError("database is down")
+    first = StartingPipeline("neo4j.connect", error, hold="neo4j.connect")
+    second = StartingPipeline()
+    _builds(monkeypatch, first, second)
+    job = asyncio.create_task(_built(state))
+    await asyncio.wait_for(first.held.wait(), 2)
+    waiter = asyncio.create_task(_built(state))
+    await asyncio.sleep(0)
+    assert not waiter.done()
+
+    first.release.set()
+    outcome, waited = await asyncio.gather(job, waiter, return_exceptions=True)
+
+    assert outcome is (first if starts else error)
+    assert waited is (first if starts else second)
+    assert second.calls == ([] if starts else ["neo4j.connect", "graphiti.initialise"])

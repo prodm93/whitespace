@@ -14,8 +14,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
 
+from whitespace.api._pipeline_start import start_pipeline
 from whitespace.api.routes._credentials_env import persist_env
-from whitespace.config import Config
 from whitespace.orchestration.pipeline import Pipeline
 from whitespace.schemas.profile import ProfessionalProfile
 from whitespace.store.base import SessionStore
@@ -81,15 +81,9 @@ class AppState:
         return self._credentials_error
 
     async def _build_locked(self) -> Pipeline:
+        """The kept pipeline, or a new one that is kept only after it has started."""
         if self._pipeline is None:
-            config = Config()
-            if not config.openrouter_api_key:
-                raise CredentialsNotSet("OpenRouter API key is not set")
-            if not config.neo4j_uri:
-                raise CredentialsNotSet("Neo4j URI is not set")
-            logger.info("AppState: building pipeline from current env")
-            self._pipeline = Pipeline.from_config(config, session_store=self._store)
-            await self._pipeline.initialise()
+            self._pipeline = await start_pipeline(self._store)
         return self._pipeline
 
     async def _apply_locked(self, pairs: dict[str, str]) -> None:
@@ -195,10 +189,6 @@ class AppState:
 
 
 class ProfileNotReady(RuntimeError):
-    pass
-
-
-class CredentialsNotSet(RuntimeError):
     pass
 
 

@@ -22,7 +22,10 @@ from _upload_transfer import (
 from _upload_transfer import (
     download_verified,
     prune_unused_uploads,
+    refused_upload,
 )
+
+from whitespace._document_formats import FOREIGN_UPLOAD
 
 _UPLOADS_BUCKET = os.environ.get("UPLOADS_BUCKET", "")
 _AWS_REGION = os.environ.get("AWS_REGION", "us-east-1")
@@ -75,7 +78,10 @@ def _local_path_for(
 def _enforce_total_limit(total_bytes: int) -> None:
     if total_bytes > MAX_TOTAL_UPLOAD_BYTES:
         limit_mb = MAX_TOTAL_UPLOAD_BYTES // (1024 * 1024)
-        raise UploadSizeLimitError(f"Uploaded files exceed the {limit_mb} MB per-job storage limit")
+        raise UploadSizeLimitError(
+            f"The uploaded files exceed the {limit_mb} MB storage limit of one run. "
+            "Upload fewer or smaller files."
+        )
 
 
 def check_upload_sizes(paths: list[str], user_id: str) -> dict[str, Any]:
@@ -84,7 +90,7 @@ def check_upload_sizes(paths: list[str], user_id: str) -> dict[str, Any]:
 
     for path in paths:
         if not owned_key(path, user_id):
-            raise UploadPathError("Invalid upload path")
+            raise UploadPathError(FOREIGN_UPLOAD)
     if not paths:
         return {"total_bytes": 0, "objects": {}}
     total_bytes = 0
@@ -95,10 +101,10 @@ def check_upload_sizes(paths: list[str], user_id: str) -> dict[str, Any]:
         check_deadline()
         raw_size = head.get("ContentLength")
         if isinstance(raw_size, bool) or not isinstance(raw_size, int) or raw_size < 0:
-            raise UploadIdentityError(f"Invalid upload size for {key}")
+            raise refused_upload(key, "has no size that can be checked")
         etag = head.get("ETag")
         if not isinstance(etag, str) or not etag:
-            raise UploadIdentityError(f"Missing upload ETag for {key}")
+            raise refused_upload(key, "has no version that can be checked")
         version_id = head.get("VersionId")
         objects[key] = {
             "etag": etag,
@@ -133,7 +139,7 @@ async def localise_paths(
     """Download the caller's uploads into ``_TMP_ROOT/<user_id>/`` against verified identity."""
     for path in paths:
         if not owned_key(path, user_id):
-            raise UploadPathError("Invalid upload path")
+            raise UploadPathError(FOREIGN_UPLOAD)
     if not paths:
         return []
     unique_keys = list(dict.fromkeys(paths))
