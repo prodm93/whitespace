@@ -16,6 +16,12 @@ from neo4j import AsyncManagedTransaction
 
 from whitespace.agents._graph_items import untagged_name
 from whitespace.graph.neo4j_client import Neo4jClient
+from whitespace.tools.graph._episode_cleanup_queries import (
+    DELETE_EPISODES_CYPHER,
+    DELETE_UNLINKED_CYPHER,
+    LOCK_MEMBERS_CYPHER,
+    TAGGED_CYPHER,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -27,64 +33,6 @@ RETURN e.uuid AS uuid, e.name AS name, e.content AS content,
        toString(e.created_at) AS created_at,
        e.source_description AS source_description
 """
-
-
-_TAGGED_CYPHER = """
-MATCH (e:Episodic {group_id: $group_id})
-WHERE any(tag IN $tags WHERE e.name ENDS WITH (' #ws:' + tag)
-                          OR e.name CONTAINS (' #ws:' + tag + ':'))
-RETURN e.uuid AS uuid, e.name AS name,
-       COUNT { (e)-[:MENTIONS]->() } > 0 AS linked,
-       coalesce(e.ws_bulk_complete, false) AS confirmed
-"""
-
-# Resolve all siblings again inside the write, including those missed on earlier pages.
-_ATTEMPT_MEMBERS = """
-MATCH (candidate:Episodic {group_id: $group_id})
-WHERE candidate.uuid IN $uuids
-WITH DISTINCT right(candidate.name, size(':00000000')) AS suffix
-WHERE suffix STARTS WITH ':'
-MATCH (member:Episodic {group_id: $group_id})
-WHERE member.name ENDS WITH suffix
-  AND any(tag IN $run_tags WHERE member.name ENDS WITH (' #ws:' + tag + suffix))
-WITH suffix, member ORDER BY member.uuid
-"""
-
-# Acquire all sibling locks before starting a new read of the attempt.
-_LOCK_MEMBERS_CYPHER = (
-    _ATTEMPT_MEMBERS
-    + """
-SET member.ws_cleanup_lock = true
-REMOVE member.ws_cleanup_lock
-RETURN collect(elementId(member)) AS locked
-"""
-)
-
-
-_DELETE_UNLINKED_CYPHER = (
-    _ATTEMPT_MEMBERS
-    + """
-WITH suffix, collect(member) AS members
-WHERE all(m IN members WHERE elementId(m) IN $locked AND m.uuid IN $uuids)
-  AND none(m IN members WHERE coalesce(m.ws_bulk_complete, false)
-                           OR EXISTS { (m)--() })
-UNWIND members AS e
-DELETE e
-RETURN count(*) AS deleted
-"""
-)
-
-_DELETE_EPISODES_CYPHER = (
-    _ATTEMPT_MEMBERS
-    + """
-SET member.ws_bulk_complete = true
-WITH count(*) AS confirmed
-MATCH (e:Episodic {group_id: $group_id})
-WHERE e.uuid IN $uuids
-DETACH DELETE e
-RETURN count(*) AS deleted
-"""
-)
 
 
 class TaggedEpisode(TypedDict):
@@ -140,7 +88,7 @@ class GraphEpisodeTools:
         """The episodes of the group whose names carry one of ``tags``. Errors are raised."""
         if not tags:
             return []
-        rows = await self._rows(_TAGGED_CYPHER, group_id=group_id, tags=list(tags))
+        rows = await self._rows(TAGGED_CYPHER, group_id=group_id, tags=list(tags))
         return [
             {
                 "uuid": row["uuid"],
@@ -169,11 +117,11 @@ class GraphEpisodeTools:
             # Retry the membership and link checks in the same transaction as the delete.
             params: dict[str, Any] = dict(group_id=group_id, uuids=uuids, run_tags=run_tags)
             if unlinked_only:
-                locks = await tx.run(_LOCK_MEMBERS_CYPHER, **params)
+                locks = await tx.run(LOCK_MEMBERS_CYPHER, **params)
                 members = await locks.single(strict=True)
-                result = await tx.run(_DELETE_UNLINKED_CYPHER, locked=members["locked"], **params)
+                result = await tx.run(DELETE_UNLINKED_CYPHER, locked=members["locked"], **params)
             else:
-                result = await tx.run(_DELETE_EPISODES_CYPHER, **params)
+                result = await tx.run(DELETE_EPISODES_CYPHER, **params)
             row = await result.single()
             return int(row["deleted"]) if row else 0
 
