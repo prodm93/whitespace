@@ -59,6 +59,6 @@ def install_graphiti_fakes(
     monkeypatch.setattr(module, "Neo4jDriver", lambda **_kwargs: FakeHttp("driver"))
     monkeypatch.setattr(module, "AsyncOpenAI", http_client)
     if not real_wrappers:
-        for name in ("OpenAIClient", "OpenAIEmbedder", "OpenAIRerankerClient"):
+        for name in ("OpenAIEmbedder", "OpenAIRerankerClient"):
             monkeypatch.setattr(module, name, FakeWrapper)
     return built_with

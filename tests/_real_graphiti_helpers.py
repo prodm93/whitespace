@@ -17,6 +17,7 @@ from graphiti_core.llm_client.client import LLMClient
 from graphiti_core.llm_client.config import LLMConfig
 
 from whitespace.graph._idempotent_driver import IdempotentNeo4jDriver
+from whitespace.graph._llm_runtime import make_runtime
 
 driver_lifetime: ContextVar[AsyncExitStack | None] = ContextVar("driver_lifetime", default=None)
 
@@ -95,8 +96,7 @@ def graphiti_over(client: Any) -> Graphiti:
     """A real Graphiti on ``client``, with stand-ins only for the three model services."""
     return Graphiti(
         graph_driver=driver_over(client),
-        llm_client=FakeLLM(),
-        store_raw_episode_content=True,
+        llm_runtime=make_runtime(FakeLLM(), "medium", "small"),
         embedder=FakeEmbedder(),
         cross_encoder=FakeReranker(),
     )

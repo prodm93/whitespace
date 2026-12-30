@@ -28,7 +28,7 @@ class BedrockLLMClient(LLMClient):
     """
 
     def __init__(self, config: LLMConfig, client: Any, max_output_tokens: int) -> None:
-        super().__init__(config, cache=False)
+        super().__init__(config)
         self._client = client
         self._max_output_tokens = max_output_tokens
 

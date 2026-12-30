@@ -27,7 +27,7 @@ async def test_saas_mode_builds_the_bedrock_adapters_with_no_openrouter_key(
     await saas_client().initialise()
 
     (arguments,) = built_with
-    assert type(arguments["llm_client"]) is BedrockLLMClient
+    assert type(arguments["llm_runtime"].client) is BedrockLLMClient
     assert type(arguments["embedder"]) is BedrockEmbedder
     assert type(arguments["cross_encoder"]) is BedrockReranker
 
@@ -39,8 +39,9 @@ async def test_the_language_model_gets_the_medium_and_the_small_model(
 
     await saas_client().initialise()
 
-    llm = built_with[0]["llm_client"]
-    assert (llm.model, llm.small_model) == ("medium-model", "small-model")
+    runtime = built_with[0]["llm_runtime"]
+    assert runtime.model.id == "medium-model"
+    assert {model.id for model in runtime.routes.values()} == {"small-model"}
 
 
 async def test_the_reranker_arn_and_the_clients_use_the_configured_region(

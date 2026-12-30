@@ -105,7 +105,8 @@ def test_graphiti_gets_the_real_wrappers_with_the_http_clients_built_here(
 
     drive(client.initialise)
     (arguments,) = built_with
-    wrappers = [arguments["llm_client"], arguments["embedder"], arguments["cross_encoder"]]
+    model_client = arguments["llm_runtime"].client
+    wrappers = [model_client, arguments["embedder"], arguments["cross_encoder"]]
 
     assert [type(wrapper) for wrapper in wrappers] == [
         OpenAIClient,

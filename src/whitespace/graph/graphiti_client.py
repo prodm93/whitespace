@@ -20,6 +20,7 @@ from graphiti_core.embedder.client import EmbedderClient
 from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
 from graphiti_core.llm_client.client import LLMClient
 from graphiti_core.llm_client.config import LLMConfig
+from graphiti_core.llm_client.openai_base_client import DEFAULT_SMALL_MODEL
 from graphiti_core.llm_client.openai_client import OpenAIClient
 from openai import AsyncOpenAI
 
@@ -30,11 +31,14 @@ from whitespace.graph._bedrock_embedder import BedrockEmbedder
 from whitespace.graph._bedrock_llm import BedrockLLMClient
 from whitespace.graph._bedrock_reranker import BedrockReranker
 from whitespace.graph._idempotent_driver import IdempotentNeo4jDriver as Neo4jDriver
+from whitespace.graph._llm_runtime import make_runtime
 from whitespace.graph.neo4j_client import Neo4jClient
 
 logger = logging.getLogger(__name__)
 
 _OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+# Placeholder: Graphiti's own default for its short prompts.
+_OPENROUTER_SMALL_MODEL = DEFAULT_SMALL_MODEL
 
 
 class GraphitiClient:
@@ -52,17 +56,20 @@ class GraphitiClient:
 
         if self._config.mode == "saas":
             llm, embedder, reranker = self._bedrock_components()
-            self._start(llm, embedder, reranker)
+            small_model = self._config.graphiti_bedrock_small_model
+            self._start(llm, self._config.graphiti_bedrock_model, small_model, embedder, reranker)
             return
 
         api_key = self._config.openrouter_api_key
         if not api_key:
             raise RuntimeError("OpenRouter API key is not configured")
 
+        model = self._config.graphiti_model
         llm_client = OpenAIClient(
             config=LLMConfig(
                 api_key=api_key,
-                model=self._config.graphiti_model,
+                model=model,
+                small_model=_OPENROUTER_SMALL_MODEL,
                 base_url=_OPENROUTER_BASE_URL,
             ),
             client=self._openrouter_http("Graphiti model client", api_key),
@@ -81,7 +88,7 @@ class GraphitiClient:
             ),
             client=self._openrouter_http("Graphiti reranker client", api_key),
         )
-        self._start(llm_client, openai_embedder, cross_encoder)
+        self._start(llm_client, model, _OPENROUTER_SMALL_MODEL, openai_embedder, cross_encoder)
 
     def _openrouter_http(self, name: str, api_key: str) -> AsyncOpenAI:
         """A client for OpenRouter; its close is recorded as soon as it is built."""
@@ -100,16 +107,19 @@ class GraphitiClient:
     def _start(
         self,
         llm_client: LLMClient,
+        model: str,
+        small_model: str,
         embedder: EmbedderClient,
         cross_encoder: CrossEncoderClient,
     ) -> None:
         """Build Graphiti over a new driver; if that fails, the driver is left for ``close``."""
         logger.info("GraphitiClient: initialising")
+        runtime = make_runtime(llm_client, model, small_model)
         driver = self._driver()
         try:
             self._graphiti = Graphiti(
                 graph_driver=driver,
-                llm_client=llm_client,
+                llm_runtime=runtime,
                 embedder=embedder,
                 cross_encoder=cross_encoder,
             )
