@@ -10,6 +10,8 @@ add that was cut.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, NotRequired, TypedDict
 
 from neo4j import AsyncManagedTransaction
@@ -22,6 +24,7 @@ from whitespace.tools.graph._episode_cleanup_queries import (
     LOCK_MEMBERS_CYPHER,
     TAGGED_CYPHER,
 )
+from whitespace.tools.graph._strict_reads import read_rows
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +36,34 @@ RETURN e.uuid AS uuid, e.name AS name, e.content AS content,
        toString(e.created_at) AS created_at,
        e.source_description AS source_description
 """
+
+_READ_SOURCES_CYPHER = """
+MATCH (e:Episodic)
+WHERE e.uuid IN $uuids AND e.group_id = $group_id
+RETURN e.uuid AS uuid, e.name AS name, left(e.content, $chars) AS excerpt,
+       size(e.content) > $chars AS clipped,
+       toString(coalesce(e.valid_at, e.created_at)) AS date
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class SourceText:
+    """The start of an original source; ``clipped`` when the source is longer."""
+
+    name: str
+    excerpt: str
+    clipped: bool
+    date: str
+
+
+def source_text(name: str, content: str, date: datetime | None, *, chars: int) -> SourceText:
+    """The first ``chars`` characters of a source that is already loaded."""
+    return SourceText(
+        name=untagged_name(name),
+        excerpt=content[:chars],
+        clipped=len(content) > chars,
+        date=date.isoformat() if date else "",
+    )
 
 
 class TaggedEpisode(TypedDict):
@@ -83,6 +114,29 @@ class GraphEpisodeTools:
                 "source_description": row.get("source_description") or "",
             }
         return out
+
+    async def read_sources(
+        self, episode_uuids: list[str], group_id: str, *, chars: int
+    ) -> dict[str, SourceText]:
+        """The first ``chars`` characters of the group's sources; a failure is raised."""
+        rows = await read_rows(
+            self._neo4j,
+            "Source read",
+            _READ_SOURCES_CYPHER,
+            uuids=sorted(set(episode_uuids)),
+            group_id=group_id,
+            chars=chars,
+        )
+        return {
+            row["uuid"]: SourceText(
+                name=untagged_name(row.get("name") or ""),
+                excerpt=row.get("excerpt") or "",
+                clipped=bool(row.get("clipped")),
+                date=row.get("date") or "",
+            )
+            for row in rows
+            if row.get("uuid")
+        }
 
     async def tagged(self, group_id: str, tags: list[str]) -> list[TaggedEpisode]:
         """The episodes of the group whose names carry one of ``tags``. Errors are raised."""

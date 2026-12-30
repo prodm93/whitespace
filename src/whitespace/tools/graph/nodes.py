@@ -4,7 +4,7 @@ Pure I/O. ``search_nodes`` delegates to Graphiti's hybrid node search.
 ``find_entity_by_name`` does a case-insensitive substring match against
 ``Entity.name``. ``fetch_node_names`` resolves UUID batches to display names;
 ``read_names`` does the same for the councils. It, ``search_entities``,
-and ``match_entity`` raise on a failure.
+``match_entity`` and ``search_sources`` raise on a failure.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from whitespace.graph.graphiti_client import GraphitiClient
 from whitespace.graph.neo4j_client import Neo4jClient
 from whitespace.tools.graph._council_queries import MATCH_ENTITY_CYPHER
 from whitespace.tools.graph._strict_reads import foreign_record, read_errors, read_rows
+from whitespace.tools.graph.episodes import SourceText, source_text
 
 logger = logging.getLogger(__name__)
 
@@ -161,6 +162,26 @@ class GraphNodeTools:
             return None
         first = Node(id=rows[0]["uuid"], labels=("Entity",), name=rows[0].get("name") or "")
         return first, len(rows) > 1
+
+    async def search_sources(
+        self, query: str, group_id: str, *, limit: int, chars: int
+    ) -> list[tuple[str, SourceText]]:
+        """The group's original sources that hold the words of ``query``, best first, each with
+        its first ``chars`` characters; a failure is raised."""
+        with read_errors("Source search", failures=(Exception,)):
+            results = await self._graphiti.graphiti.search(
+                query=query, group_ids=[group_id], scope="episodes", limit=limit
+            )
+        episodes = results.episodes[:limit]
+        if any(episode.group_id != group_id for episode in episodes):
+            raise foreign_record()
+        return [
+            (
+                episode.uuid,
+                source_text(episode.name, episode.content, episode.valid_at, chars=chars),
+            )
+            for episode in episodes
+        ]
 
 
 def _node(entity: Any) -> Node:
