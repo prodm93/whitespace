@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 from _graph_build_fakes import documents
@@ -21,8 +21,7 @@ async def test_persistence_boundary_rejects_late_commit_after_sweep_without_uuid
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import graphiti_core.graphiti as gmod
-    from _real_graphiti_helpers import _FakeEmbedder, _FakeLLM, _FakeReranker
-    from graphiti_core import Graphiti
+    from _real_graphiti_helpers import graphiti_over
 
     from whitespace.graph._idempotent_driver import IdempotentNeo4jDriver
 
@@ -30,23 +29,9 @@ async def test_persistence_boundary_rejects_late_commit_after_sweep_without_uuid
     monkeypatch.setattr(
         "graphiti_core.driver.neo4j_driver.AsyncGraphDatabase.driver", lambda **_kw: db
     )
-    driver = IdempotentNeo4jDriver(uri="bolt://localhost:7687", user="neo4j", password="pw")
-    await driver.build_indices_and_constraints()
+    g = graphiti_over(db)
+    await g.driver.build_indices_and_constraints()
     assert "ws_item_key" in db.constraints
-
-    g = Graphiti(
-        graph_driver=driver,
-        llm_client=_FakeLLM(),
-        embedder=_FakeEmbedder(),
-        cross_encoder=_FakeReranker(),
-        store_raw_episode_content=True,
-    )
-    monkeypatch.setattr(gmod, "extract_nodes", AsyncMock(return_value=([], {})))
-    monkeypatch.setattr(gmod, "resolve_extracted_nodes", AsyncMock(return_value=([], {}, [])))
-    monkeypatch.setattr(gmod, "extract_edges", AsyncMock(return_value=([], [])))
-    monkeypatch.setattr(gmod, "resolve_extracted_edges", AsyncMock(return_value=([], [], [])))
-    monkeypatch.setattr(gmod, "extract_attributes_from_nodes", AsyncMock(return_value=[]))
-    monkeypatch.setattr(gmod, "build_episodic_edges", MagicMock(return_value=[]))
 
     orig_bulk = gmod.add_nodes_and_edges_bulk
     captured_tx: list[Any] = []

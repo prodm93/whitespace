@@ -1,4 +1,4 @@
-"""End-to-end SaaS gap controller through real Graphiti 0.31.2 ingestion."""
+"""End-to-end SaaS gap controller through real Graphiti ingestion."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def test_full_saas_gap_controller_ingests_profile_domain_and_finding_via_real_gr
     )
 
     graph = Graph()
-    real_g, driver = real_graphiti(graph, monkeypatch)
+    real_g, saved = real_graphiti(graph)
     wrapper = SimpleNamespace(graphiti=real_g)
     episodes = FakeEpisodes(graph)
     config = Config(  # type: ignore[call-arg]
@@ -135,7 +135,7 @@ def test_full_saas_gap_controller_ingests_profile_domain_and_finding_via_real_gr
         FakeDurableContext(), session, "job-real-e2e", "u1", False, "required"
     )
 
-    assert len(driver.saved_episode_names) == 3
+    assert len(saved) == 3
     assert len(graph.episodes) == 3
     assert session["need_titles"] == ["Separator interface"]
     assert converted == ["job-real-e2e"]

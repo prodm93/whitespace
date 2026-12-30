@@ -21,7 +21,7 @@ from whitespace.tools.document_loader import DocumentLoader
 
 @pytest.mark.parametrize("bulk_size", [0, 3])
 async def test_fresh_profile_domain_and_finding_ingest_with_real_graphiti(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bulk_size: int
+    tmp_path: Path, bulk_size: int
 ) -> None:
     profile_file = tmp_path / "cv.txt"
     profile_file.write_text("Expert in battery electrolytes", encoding="utf-8")
@@ -35,7 +35,7 @@ async def test_fresh_profile_domain_and_finding_ingest_with_real_graphiti(
     )
 
     graph = Graph()
-    real_g, driver = real_graphiti(graph, monkeypatch)
+    real_g, saved = real_graphiti(graph)
     wrapper = SimpleNamespace(graphiti=real_g)
     episodes = FakeEpisodes(graph)
     config = Config(  # type: ignore[call-arg]
@@ -56,7 +56,7 @@ async def test_fresh_profile_domain_and_finding_ingest_with_real_graphiti(
     assert result.documents_processed == 3
     assert result.documents_failed == 0
     assert result.failed_files == []
-    assert len(driver.saved_episode_names) == 3
+    assert len(saved) == 3
     assert len(graph.episodes) == 3
 
 

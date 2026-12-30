@@ -17,6 +17,8 @@ import importlib.util
 import json
 import sys
 from collections import Counter
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -51,6 +53,19 @@ _ORIG_MAKE_API_CALL = botocore.client.BaseClient._make_api_call
 
 def _refuse_aws_call(*_args: Any, **_kwargs: Any) -> Any:
     raise AssertionError("A test reached a real AWS call")
+
+
+@pytest.fixture(autouse=True)
+async def _graph_drivers() -> AsyncIterator[None]:
+    """Close Graphiti test drivers on the loop that started their index tasks."""
+    from _real_graphiti_helpers import driver_lifetime
+
+    async with AsyncExitStack() as stack:
+        token = driver_lifetime.set(stack)
+        try:
+            yield
+        finally:
+            driver_lifetime.reset(token)
 
 
 @pytest.fixture(autouse=True)
