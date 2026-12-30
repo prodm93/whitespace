@@ -2,7 +2,9 @@
 
 Pure I/O. ``search_nodes`` delegates to Graphiti's hybrid node search.
 ``find_entity_by_name`` does a case-insensitive substring match against
-``Entity.name``. ``fetch_node_names`` resolves UUID batches to display names.
+``Entity.name``. ``fetch_node_names`` resolves UUID batches to display names;
+``read_names`` does the same for the councils. It, ``search_entities``,
+and ``match_entity`` raise on a failure.
 """
 
 from __future__ import annotations
@@ -13,6 +15,8 @@ from typing import Any
 from whitespace.domain import Node
 from whitespace.graph.graphiti_client import GraphitiClient
 from whitespace.graph.neo4j_client import Neo4jClient
+from whitespace.tools.graph._council_queries import MATCH_ENTITY_CYPHER
+from whitespace.tools.graph._strict_reads import foreign_record, read_errors, read_rows
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +124,43 @@ class GraphNodeTools:
             )
             return {}
         return {row["uuid"]: row.get("name") or "" for row in rows if row.get("uuid")}
+
+    async def read_names(self, uuids: list[str], group_id: str) -> dict[str, str]:
+        """The names of those entities that are in the group; a failure is raised."""
+        rows = await read_rows(
+            self._neo4j,
+            "Entity name read",
+            _FETCH_NODE_NAMES_CYPHER,
+            uuids=sorted(set(uuids)),
+            group_id=group_id,
+        )
+        return {row["uuid"]: row.get("name") or "" for row in rows if row.get("uuid")}
+
+    async def search_entities(self, query: str, group_id: str, *, limit: int) -> list[Node]:
+        """Hybrid search for the entities of one group, best first; a failure is raised."""
+        with read_errors("Entity search", failures=(Exception,)):
+            results = await self._graphiti.graphiti.search(
+                query=query, group_ids=[group_id], scope="nodes", limit=limit
+            )
+        entities = results.nodes[:limit]
+        if any(entity.group_id != group_id for entity in entities):
+            raise foreign_record()
+        return [_node(entity) for entity in entities]
+
+    async def match_entity(self, entity_name: str, group_id: str) -> tuple[Node, bool] | None:
+        """The entity with the shortest name that contains ``entity_name``, and whether other
+        names contain it too; a failure is raised."""
+        rows = await read_rows(
+            self._neo4j,
+            "Entity name search",
+            MATCH_ENTITY_CYPHER,
+            entity_name=entity_name,
+            group_id=group_id,
+        )
+        if not rows:
+            return None
+        first = Node(id=rows[0]["uuid"], labels=("Entity",), name=rows[0].get("name") or "")
+        return first, len(rows) > 1
 
 
 def _node(entity: Any) -> Node:
