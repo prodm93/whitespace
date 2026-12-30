@@ -6,11 +6,13 @@ import logging
 
 from tenacity import (
     AsyncRetrying,
-    before_sleep_log,
+    RetryCallState,
     retry_if_exception_type,
     stop_after_attempt,
     wait_exponential,
 )
+
+from whitespace.error_report import error_name
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,12 @@ def transient_retry(
         stop=stop_after_attempt(attempts),
         wait=wait_exponential(multiplier=first_wait, max=max_wait),
         retry=retry_if_exception_type(retry_on),
-        before_sleep=before_sleep_log(logger, logging.WARNING),
+        before_sleep=_log_wait,
         reraise=True,
     )
+
+
+def _log_wait(state: RetryCallState) -> None:
+    error = state.outcome.exception() if state.outcome is not None else None
+    seconds = state.next_action.sleep if state.next_action is not None else 0.0
+    logger.warning("Trying again in %.3g seconds (%s)", seconds, error_name(error))

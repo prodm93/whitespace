@@ -13,6 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from whitespace.error_report import error_place
 from whitespace.graph.graphiti_client import GraphitiClient
 from whitespace.schemas.research import RawFinding
 from whitespace.tools._dedup_slices import _cosine, dedup_scan
@@ -101,8 +102,11 @@ class SemanticDeduplicator:
         unique, texts = dedup_texts(findings)
         try:
             vectors = await self._embed(texts)
-        except Exception:
-            logger.exception("SemanticDeduplicator: embedding failed; keeping all findings")
+        except Exception as error:
+            logger.error(
+                "SemanticDeduplicator: embedding failed; keeping all findings: %s",
+                error_place(error),
+            )
             return unique
 
         indexes, _ = dedup_scan(vectors, self._threshold, [], 0)
@@ -124,8 +128,11 @@ class SemanticDeduplicator:
             return [0.0] * len(texts)
         try:
             vectors = await self._embed([t[:EMBED_CHARS] for t in texts + reference])
-        except Exception:
-            logger.exception("SemanticDeduplicator: embedding failed; returning 0.0 scores")
+        except Exception as error:
+            logger.error(
+                "SemanticDeduplicator: embedding failed; returning 0.0 scores: %s",
+                error_place(error),
+            )
             return [0.0] * len(texts)
         text_vecs = vectors[: len(texts)]
         ref_vecs = vectors[len(texts) :]
@@ -142,8 +149,11 @@ class SemanticDeduplicator:
             return [(0.0, "")] * len(texts)
         try:
             vectors = await self._embed([t[:EMBED_CHARS] for t in texts + reference])
-        except Exception:
-            logger.exception("SemanticDeduplicator: embedding failed; returning 0.0 scores")
+        except Exception as error:
+            logger.error(
+                "SemanticDeduplicator: embedding failed; returning 0.0 scores: %s",
+                error_place(error),
+            )
             return [(0.0, "")] * len(texts)
         text_vecs = vectors[: len(texts)]
         ref_vecs = vectors[len(texts) :]

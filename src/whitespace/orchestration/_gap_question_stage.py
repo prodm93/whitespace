@@ -7,6 +7,7 @@ from collections import Counter
 from typing import Any
 
 from whitespace.agents.council.question_gate import QuestionGate
+from whitespace.error_report import error_place
 from whitespace.orchestration._gap_council_state import GapCouncilState
 from whitespace.schemas.gap import CandidateGap
 from whitespace.tools.dedup import SemanticDeduplicator
@@ -44,8 +45,11 @@ async def find_corroboration(
     """
     try:
         matrix = await dedup.similarity_matrix([_text(c) for c in candidates])
-    except Exception:
-        logger.exception("Gap question gate: similarity check failed; contest level unavailable")
+    except Exception as error:
+        logger.error(
+            "Gap question gate: similarity check failed; contest level unavailable: %s",
+            error_place(error),
+        )
         return None
     found: dict[str, list[str]] = {c.candidate_id: [] for c in candidates}
     for candidate, row in zip(candidates, matrix, strict=True):

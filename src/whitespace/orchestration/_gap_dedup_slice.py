@@ -6,6 +6,7 @@ import asyncio
 import logging
 from typing import Any
 
+from whitespace.error_report import error_place
 from whitespace.tools._dedup_slices import Clock, dedup_scan
 from whitespace.tools._vector_cache import VectorCache
 from whitespace.tools.dedup import SemanticDeduplicator
@@ -43,6 +44,6 @@ async def _vectors(
     try:
         with dedup.cached(cache, embed_misses=False):
             return await dedup.vectors(texts)
-    except Exception:
-        logger.exception("GapStages: vectors unavailable; keeping all findings")
+    except Exception as error:
+        logger.error("GapStages: vectors unavailable; keeping all findings: %s", error_place(error))
         return None

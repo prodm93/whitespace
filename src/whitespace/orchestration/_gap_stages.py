@@ -10,6 +10,7 @@ import logging
 import time
 from typing import Any
 
+from whitespace.error_report import error_place
 from whitespace.orchestration._gap_council_state import (
     GapCouncilState,
     build_initial_gap_state,
@@ -86,8 +87,8 @@ class GapStages:
             end, vectors = await embed_slice(
                 self._dedup.embedder, texts, start, seconds=seconds, clock=self._clock
             )
-        except Exception:
-            logger.warning("GapStages: embedding failed; later stages keep all", exc_info=True)
+        except Exception as error:
+            logger.warning("GapStages: no embeddings; next stages keep all: %s", error_place(error))
             return {"next": start, "done": True, "vectors": {}, "failed": True}
         return {"next": end, "done": end >= len(texts), "vectors": vectors, "failed": False}
 

@@ -1,6 +1,7 @@
 import logging
 from typing import Any
 
+from whitespace.error_report import error_name
 from whitespace.models._input_limits import most_tokens, takes
 from whitespace.models.dispatch_guard import DispatchGuard
 from whitespace.models.providers import TRANSIENT_EXCEPTIONS, ProviderFactory
@@ -58,7 +59,6 @@ class ModelRouter:
             chain = [entry for entry in chain if takes(entry.model_id, needed)]
             if not chain:
                 raise ModelInputTooLong(f"No model for role={role} can read the whole request")
-        last_error: Exception | None = None
         for entry in chain:
             try:
                 result = await self._try_model(
@@ -70,13 +70,12 @@ class ModelRouter:
                 raise
             except Exception as exc:
                 logger.warning(
-                    "ModelRouter: %s failed for role=%s: %s",
+                    "ModelRouter: %s failed for role=%s (%s)",
                     entry.model_id,
                     role,
-                    exc,
+                    error_name(exc),
                 )
-                last_error = exc
-        raise RuntimeError(f"All models in chain for role={role} failed") from last_error
+        raise RuntimeError(f"All models in chain for role={role} failed")
 
     async def _try_model(
         self,
