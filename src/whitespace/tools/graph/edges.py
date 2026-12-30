@@ -4,6 +4,8 @@ Pure I/O. ``search_edges`` wraps Graphiti's ``search()`` (BM25 + cosine
 over fact text, optionally reranked by graph distance from a centre
 node). ``fetch_edges`` enumerates every ``RELATES_TO`` edge incident on
 a given entity via a direct Cypher query against the Neo4j driver.
+``search_facts``, ``incident_facts`` and ``neighbours`` are the councils' reads:
+they raise where the others return nothing.
 """
 
 from __future__ import annotations
@@ -14,6 +16,8 @@ from typing import Any
 from whitespace.domain import Edge
 from whitespace.graph.graphiti_client import GraphitiClient
 from whitespace.graph.neo4j_client import Neo4jClient
+from whitespace.tools.graph._council_queries import INCIDENT_FACTS_CYPHER, NEIGHBOURS_CYPHER
+from whitespace.tools.graph._strict_reads import foreign_record, read_errors, read_rows
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +36,8 @@ RETURN
   r.episodes AS episodes
 LIMIT $limit
 """
+
+_FACT_FIELDS = ("fact", "episodes", "valid_at", "invalid_at", "created_at")
 
 
 class GraphEdgeTools:
@@ -113,6 +119,54 @@ class GraphEdgeTools:
             return []
 
         return _entity_edges_to_domain(results.edges)
+
+    async def search_facts(self, query: str, group_id: str, *, limit: int) -> list[Edge]:
+        """Hybrid search for the facts of one group, best first; a failure is raised."""
+        graphiti = self._graphiti.graphiti
+        # The database and the embedder behind this call raise unrelated error types.
+        with read_errors("Fact search", failures=(Exception,)):
+            results = await graphiti.search(
+                query=query, group_ids=[group_id], scope="edges", limit=limit
+            )
+        edges = results.edges[:limit]
+        if any(edge.group_id != group_id for edge in edges):
+            raise foreign_record()
+        return _entity_edges_to_domain(edges)
+
+    async def incident_facts(self, node_id: str, group_id: str, *, limit: int) -> list[Edge]:
+        """The facts at one entity of the group, newest first; a failure is raised."""
+        rows = await read_rows(
+            self._neo4j,
+            "Entity fact read",
+            INCIDENT_FACTS_CYPHER,
+            uuid=node_id,
+            group_id=group_id,
+            limit=limit,
+        )
+        if any(row["other_group"] != group_id for row in rows):
+            raise foreign_record()
+        return [
+            Edge(
+                id=row["uuid"],
+                edge_type=row.get("relation") or "RELATES_TO",
+                source_id=row["source_id"],
+                target_id=row["target_id"],
+                properties={name: row[name] for name in _FACT_FIELDS if row.get(name)},
+            )
+            for row in rows
+        ]
+
+    async def neighbours(self, center: str, uuids: list[str], group_id: str) -> set[str]:
+        """Those of ``uuids`` that one fact of the group links to ``center``."""
+        rows = await read_rows(
+            self._neo4j,
+            "Neighbour read",
+            NEIGHBOURS_CYPHER,
+            center=center,
+            uuids=sorted(set(uuids)),
+            group_id=group_id,
+        )
+        return {row["uuid"] for row in rows}
 
 
 def _entity_edges_to_domain(results: list[Any]) -> list[Edge]:
