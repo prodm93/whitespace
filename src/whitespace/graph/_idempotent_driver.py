@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any, LiteralString
@@ -17,6 +18,8 @@ from graphiti_core.models.nodes.node_db_queries import (
 from neo4j.exceptions import Neo4jError
 
 from whitespace.agents._graph_items import single_item_key
+
+logger = logging.getLogger(__name__)
 
 EPISODE_ITEM_KEY_CONSTRAINT: LiteralString = (
     "CREATE CONSTRAINT episodic_ws_item_key IF NOT EXISTS "
@@ -158,6 +161,11 @@ class IdempotentNeo4jDriver(Neo4jDriver):
             yield _IdempotentTx(tx)
 
     async def execute_query(self, cypher_query_: LiteralString, **kwargs: Any) -> Any:
+        """Run one query. A failure is logged by its type and raised unchanged.
+
+        The text of a Neo4j error can repeat the search that caused it, and the parent class
+        logs that text, so the query goes to the connection directly.
+        """
         database = kwargs.get("database_")
         if isinstance(kwargs.get("params"), dict):
             rewritten, new_params, is_episode_write = rewrite_episode_write(
@@ -168,4 +176,10 @@ class IdempotentNeo4jDriver(Neo4jDriver):
             rewritten, call_kwargs, is_episode_write = rewrite_episode_write(cypher_query_, kwargs)
         if is_episode_write:
             await self.ensure_item_key_constraint(database=database)
-        return await super().execute_query(rewritten, **call_kwargs)
+        params = call_kwargs.pop("params", None) or {}
+        call_kwargs.setdefault("database_", self._database)
+        try:
+            return await self.client.execute_query(rewritten, parameters_=params, **call_kwargs)
+        except Exception as error:
+            logger.error("Graph query failed (%s)", type(error).__name__)
+            raise
