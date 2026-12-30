@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
@@ -46,6 +47,17 @@ async def within(awaitable: Awaitable[T], seconds: float, *, grace: float = 15.0
     if not task.cancelled() and task.exception() is None:
         return task.result()
     raise TimeBoxExceeded(f"Work passed its time box of {seconds} seconds")
+
+
+async def on_time(awaitable: Awaitable[T], ends: float, *, grace: float) -> T:
+    """Return a result that is there before ``ends``, on the scale of ``time.monotonic``.
+
+    Unlike ``within``, it refuses a result that comes while the work is being stopped.
+    """
+    result = await within(awaitable, max(0.0, ends - time.monotonic()), grace=grace)
+    if time.monotonic() >= ends:
+        raise TimeBoxExceeded("The result came after its time")
+    return result
 
 
 def call_within_sync(
