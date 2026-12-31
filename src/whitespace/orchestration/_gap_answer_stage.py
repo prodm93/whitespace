@@ -16,9 +16,9 @@ from whitespace.agents.council._answer_refinement import Refined
 from whitespace.agents.council.gap_identifier import GapIdentifier
 from whitespace.orchestration._council_common import collect_batches, replace_candidates
 from whitespace.orchestration._gap_council_state import GapCouncilState
+from whitespace.orchestration._gap_evidence import member_context
 from whitespace.orchestration._prior_output_gate import gate_against_prior
 from whitespace.orchestration._research_stage import ResearchStage, format_finding_line
-from whitespace.orchestration._trail_rendering import build_gap_references, render_trail
 from whitespace.schemas.gap import CandidateGap
 
 logger = logging.getLogger(__name__)
@@ -41,14 +41,9 @@ async def run_refine_node(
     by_role: dict[str, list[CandidateGap]] = {}
     for candidate in pool:
         by_role.setdefault(candidate.source_role, []).append(candidate)
-    fbr = state.get("findings_by_role", {})
     trails = await asyncio.gather(
         *[
-            render_trail(
-                fbr.get(role, ""),
-                build_gap_references([c for c in by_role.get(role, [])]),
-                research.deduplicator,
-            )
+            member_context(role, state, by_role.get(role, []), research.deduplicator)
             for role in targets
         ]
     )

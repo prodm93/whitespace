@@ -27,7 +27,8 @@ async def test_critic_evidence_ends_with_the_answers_when_findings_are_long() ->
     assert council.critic.run.await_args is not None
     evidence = council.critic.run.await_args.kwargs["evidence"]
     assert evidence.endswith(_ANSWERS_SECTION)
-    assert evidence.startswith("x" * 40000)
+    assert evidence.startswith("x" * 30000)
+    assert len(evidence) <= 40000 + len("\n\n" + _ANSWERS_SECTION)
 
 
 def _delegate_once() -> Any:
