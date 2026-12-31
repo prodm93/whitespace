@@ -19,7 +19,7 @@ from whitespace.schemas.question import ProposedQuestion
 class StubIdeator:
     role_name = "idea_ideator_1"
 
-    async def run(self, *args: object) -> IdeaExploration:
+    async def run(self, *args: object, **_kw: object) -> IdeaExploration:
         return IdeaExploration(
             ideas=[
                 CandidateIdea(

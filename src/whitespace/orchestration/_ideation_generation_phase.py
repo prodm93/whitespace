@@ -6,12 +6,20 @@ import logging
 from collections import Counter
 from typing import Any
 
+from whitespace.agents._council_explorer import CouncilExploration
+from whitespace.agents._ideation_evidence import PreparedIdeation
 from whitespace.agents.council._question_proposals import resolve_question_candidate_ids
 from whitespace.agents.council.idea_ideator import IdeaIdeator
 from whitespace.agents.council.prior_art_agent import PriorArtAgent
 from whitespace.agents.council.question_gate import QuestionGate
-from whitespace.orchestration._council_common import assign_candidate_ids, collect_batches
+from whitespace.orchestration._council_common import (
+    assign_candidate_ids,
+    collect_batches,
+    rejection,
+)
+from whitespace.orchestration._council_sessions import member_sessions
 from whitespace.orchestration._ideation_council_state import IdeationCouncilState
+from whitespace.orchestration._ideation_views import with_shown_keys
 from whitespace.schemas.idea import CandidateIdea
 
 logger = logging.getLogger(__name__)
@@ -19,16 +27,35 @@ logger = logging.getLogger(__name__)
 NOVELTY_DROP_REASON = "identified (semi-)duplicate during novelty check"
 
 
+def prepared_evidence(state: IdeationCouncilState) -> PreparedIdeation | None:
+    """The evidence that the run started from, when it was saved with the state."""
+    pack = state.get("initial_evidence")
+    if pack is None:
+        return None
+    return PreparedIdeation(pack, state.get("negative_context", ""), state["graph_context"])
+
+
 async def run_ideators_node(
-    ideators: dict[str, IdeaIdeator], state: IdeationCouncilState
+    ideators: dict[str, IdeaIdeator],
+    state: IdeationCouncilState,
+    exploration: CouncilExploration | None = None,
 ) -> dict[str, Any]:
-    """Each ideator proposes ideas and questions for the selected needs."""
+    """Each ideator explores the graph for the selected needs, then proposes ideas and questions."""
     roles = list(ideators)
-    tasks = [
-        ideators[role].run(state["selected_needs"], state["graph_context"], state["profile"])
-        for role in roles
-    ]
-    batches = await collect_batches(roles, tasks, "IdeationCouncilGraph", require_any=True)
+    prepared = prepared_evidence(state)
+    known = {i.record.record_id: i.key for i in prepared.pack.records} if prepared else {}
+    async with member_sessions(exploration, roles, "I", known) as sessions:
+        tasks = [
+            ideators[role].run(
+                state["selected_needs"],
+                state["graph_context"],
+                state["profile"],
+                session=sessions.get(role),
+                prepared=prepared,
+            )
+            for role in roles
+        ]
+        batches = await collect_batches(roles, tasks, "IdeationCouncilGraph", require_any=True)
     pool = assign_candidate_ids([(role, output.ideas) for role, output in batches])
     logger.info(
         "IdeationCouncilGraph: %d/%d ideators succeeded (%d candidates)",
@@ -38,6 +65,7 @@ async def run_ideators_node(
     )
     return {
         "candidates": pool,
+        "evidence_by_role": {role: out.records for role, out in batches if out.records},
         "proposed_questions": resolve_question_candidate_ids(
             [question for _, output in batches for question in output.proposed_questions],
             pool,
@@ -48,7 +76,7 @@ async def run_ideators_node(
 
 
 def novelty_discard(idea: CandidateIdea) -> dict[str, str]:
-    return {"title": idea.title, "description": idea.description, "reason": NOVELTY_DROP_REASON}
+    return rejection(idea, NOVELTY_DROP_REASON)
 
 
 async def run_novelty_node(
@@ -61,7 +89,7 @@ async def run_novelty_node(
     roles = [role for role in by_role if role in ideators]
     tasks = [ideators[role].novelty_filter(by_role[role], prior_art) for role in roles]
     batches = await collect_batches(roles, tasks, "IdeationCouncilGraph.novelty", require_any=True)
-    survivors = [c for _, (kept, _) in batches for c in kept]
+    survivors = with_shown_keys([c for _, (kept, _) in batches for c in kept], state)
     discards = [novelty_discard(c) for _, (_, dropped) in batches for c in dropped]
     logger.info(
         "IdeationCouncilGraph: novelty filter kept %d/%d candidates",

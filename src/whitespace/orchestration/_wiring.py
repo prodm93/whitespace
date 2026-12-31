@@ -172,6 +172,7 @@ def build_run_pipeline(
         prior_art,
         dedup,
         question_gate=question_gate,
+        explorer=explorer,
     )
     question_runs = None
     if question_gate is not None and session_store is not None:
