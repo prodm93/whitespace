@@ -6,7 +6,7 @@ import inspect
 import logging
 from typing import Any
 
-from whitespace.agents._graph_items import GraphBuildError
+from whitespace.agents._graph_items import GraphBuildError, nothing_added
 from whitespace.agents.council._question_proposals import resolve_question_candidate_ids
 from whitespace.agents.council.gap_identifier import GapIdentifier
 from whitespace.orchestration._council_common import assign_candidate_ids, collect_batches
@@ -57,7 +57,7 @@ async def run_build_node(research: ResearchStage, state: GapCouncilState) -> dic
     result = await research.ingest(state["doc_paths"], findings, ontology, run_id=state["run_id"])
     total_items = len(state["doc_paths"]) + len(findings)
     if total_items > 0 and result.documents_processed == 0 and result.documents_failed > 0:
-        raise GraphBuildError(f"All {total_items} graph build items failed")
+        raise GraphBuildError(nothing_added(total_items))
     clean = getattr(research, "clean_run_duplicates", None)
     if total_items > 0 and inspect.iscoroutinefunction(clean):
         await clean(state["run_id"], total_items)

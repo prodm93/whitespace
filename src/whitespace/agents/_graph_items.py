@@ -38,6 +38,14 @@ class GraphBuildError(RuntimeError):
     """Every item of a non-empty graph build failed to enter the knowledge graph."""
 
 
+def nothing_added(items: int) -> str:
+    """What the user reads when no item of a graph build could be added."""
+    return (
+        f"None of the {items} documents and findings could be added to the knowledge graph. "
+        "Try again in a few minutes; if this happens again, report it as a fault."
+    )
+
+
 @dataclass
 class AttemptFence:
     timed_out: bool = False
