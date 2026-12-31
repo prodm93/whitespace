@@ -7,6 +7,7 @@ from typing import Any, TypedDict, cast
 from pydantic import BaseModel
 
 from whitespace.orchestration._research_stage import RunMemory
+from whitespace.orchestration._saved_records import RECORDS
 from whitespace.orchestration._state_codec import Codec, dump_state, load_state
 from whitespace.schemas.critique import CriticReport
 from whitespace.schemas.gap import CandidateGap, UnmetNeed
@@ -28,6 +29,7 @@ class GapCouncilState(TypedDict, total=False):
     ontology: OntologyDefinition | None
     findings_text: str
     findings_by_role: dict[str, str]
+    evidence_by_role: dict[str, dict[str, Any]]
     candidates: list[CandidateGap]
     proposed_questions: list[ProposedQuestion]
     pending_questions: list[QuestionRecord]
@@ -57,6 +59,7 @@ _MODEL_LISTS: dict[str, type[BaseModel]] = {
 
 _CUSTOM: dict[str, Codec] = {
     "run_memory": (lambda memory: memory.to_dict(), RunMemory.from_dict),
+    "evidence_by_role": RECORDS,
 }
 
 

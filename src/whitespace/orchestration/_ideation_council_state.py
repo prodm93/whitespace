@@ -6,6 +6,9 @@ from typing import Any, TypedDict, cast
 
 from pydantic import BaseModel
 
+from whitespace.agents._graph_evidence import EvidencePack
+from whitespace.agents._ideation_evidence import PreparedIdeation
+from whitespace.orchestration._saved_records import RECORDS
 from whitespace.orchestration._state_codec import Codec, dump_state, load_state
 from whitespace.schemas.critique import CriticReport
 from whitespace.schemas.gap import UnmetNeed
@@ -18,6 +21,9 @@ class IdeationCouncilState(TypedDict, total=False):
     selected_needs: list[UnmetNeed]
     profile: ProfessionalProfile
     graph_context: str
+    initial_evidence: EvidencePack
+    negative_context: str
+    evidence_by_role: dict[str, Any]
     run_id: str
     gap_run_id: str
     domain: str
@@ -37,6 +43,7 @@ class IdeationCouncilState(TypedDict, total=False):
 _MODELS: dict[str, type[BaseModel]] = {
     "profile": ProfessionalProfile,
     "report": CriticReport,
+    "initial_evidence": EvidencePack,
 }
 _MODEL_LISTS: dict[str, type[BaseModel]] = {
     "selected_needs": UnmetNeed,
@@ -46,7 +53,7 @@ _MODEL_LISTS: dict[str, type[BaseModel]] = {
     "user_answers": UserAnswer,
     "final_proposals": IdeationProposal,
 }
-_CUSTOM: dict[str, Codec] = {}
+_CUSTOM: dict[str, Codec] = {"evidence_by_role": RECORDS}
 
 
 def dump_ideation_state(state: IdeationCouncilState) -> dict[str, Any]:
@@ -69,9 +76,13 @@ def build_initial_ideation_state(
     domain: str,
     questions_enabled: bool,
     prior_idea_texts: list[str],
+    prepared: PreparedIdeation | None = None,
 ) -> IdeationCouncilState:
-    """The state an ideation council run starts from."""
-    return {
+    """The state an ideation council run starts from.
+
+    ``prepared`` holds the evidence and the earlier ideas that ``graph_context`` was made of.
+    """
+    state: IdeationCouncilState = {
         "selected_needs": selected_needs,
         "profile": profile,
         "graph_context": graph_context,
@@ -81,3 +92,7 @@ def build_initial_ideation_state(
         "questions_enabled": questions_enabled,
         "prior_idea_texts": prior_idea_texts,
     }
+    if prepared is not None:
+        state["initial_evidence"] = prepared.pack
+        state["negative_context"] = prepared.negatives
+    return state

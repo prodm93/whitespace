@@ -18,7 +18,7 @@ from whitespace.orchestration._ideation_generation_phase import (
     run_novelty_node,
 )
 from whitespace.orchestration._research_stage import RunMemory
-from whitespace.schemas.gap import CandidateGap
+from whitespace.schemas.gap import CandidateGap, GapExploration
 from whitespace.schemas.idea import CandidateIdea
 from whitespace.schemas.profile import ProfessionalProfile
 
@@ -58,9 +58,7 @@ def _fake_identifier(
     if run_err is not None:
         ident.run = AsyncMock(side_effect=run_err)
     else:
-        ident.run = AsyncMock(
-            return_value=SimpleNamespace(gaps=gaps or [], findings="notes", proposed_questions=[])
-        )
+        ident.run = AsyncMock(return_value=GapExploration(gaps=gaps or [], findings="notes"))
     return ident
 
 

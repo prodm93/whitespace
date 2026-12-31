@@ -1,3 +1,5 @@
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from whitespace.schemas.question import ProposedQuestion
@@ -20,6 +22,10 @@ class CandidateIdea(BaseModel):
 class IdeaExploration(BaseModel):
     ideas: list[CandidateIdea] = Field(default_factory=list)
     proposed_questions: list[ProposedQuestion] = Field(default_factory=list)
+    records: dict[str, Any] = Field(
+        default_factory=dict,
+        description="The graph records behind the ideas as JSON data; empty without a session",
+    )
 
 
 class IdeationProposal(BaseModel):
