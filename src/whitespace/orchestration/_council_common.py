@@ -7,6 +7,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TypeVar
 
+from whitespace.agents._citations import without_keys
 from whitespace.schemas.critique import CandidateLike, CriticReport
 from whitespace.schemas.profile import ProfessionalProfile
 
@@ -120,6 +121,12 @@ def replace_candidates(pool: list[C], revised: list[C]) -> list[C]:
     """Swap revised candidates into the pool by ID, preserving pool order."""
     by_id = {c.candidate_id: c for c in revised}
     return [by_id.get(c.candidate_id, c) for c in pool]
+
+
+def rejection(candidate: CandidateLike, reason: str) -> dict[str, str]:
+    """The candidate as a rejection for later runs, which have other records under the same keys."""
+    texts = {"title": candidate.title, "description": candidate.description, "reason": reason}
+    return {name: without_keys(text) for name, text in texts.items()}
 
 
 def build_flag_evidence(flags: dict[str, str]) -> str:

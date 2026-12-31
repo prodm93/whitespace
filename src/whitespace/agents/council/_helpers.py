@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from whitespace.agents._citations import without_keys
 from whitespace.schemas.critique import CandidateLike, CriticReport
 from whitespace.schemas.gap import UnmetNeed
 from whitespace.schemas.profile import ProfessionalProfile
@@ -27,14 +28,15 @@ def format_profile(profile: ProfessionalProfile) -> str:
 
 
 def format_needs(needs: list[UnmetNeed]) -> str:
-    """Render selected UnmetNeeds for ideator context."""
+    """Render selected UnmetNeeds for ideator context, without the citation keys of their run."""
     lines: list[str] = []
     for i, n in enumerate(needs, 1):
-        lines.append(
+        need = (
             f"{i}. **{n.title}**: {n.description}\n"
             f"   Current state: {n.current_state}\n"
             f"   Why unmet: {n.why_unmet}"
         )
+        lines.append(without_keys(need))
     return "\n\n".join(lines)
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TypeVar
 
+from whitespace.orchestration._council_common import rejection
 from whitespace.schemas.critique import CandidateLike
 from whitespace.tools.dedup import SemanticDeduplicator
 
@@ -33,13 +34,7 @@ async def gate_against_prior(
     kill_items: list[dict[str, str]] = []
     for candidate, (score, best_match) in zip(pool, scored, strict=True):
         if score >= _GATE_KILL_THRESHOLD:
-            kill_items.append(
-                {
-                    "title": candidate.title,
-                    "description": candidate.description,
-                    "reason": "near-duplicate of a previous run's output",
-                }
-            )
+            kill_items.append(rejection(candidate, "near-duplicate of a previous run's output"))
         elif score >= _GATE_FLAG_FLOOR:
             kept.append(candidate)
             flags[candidate.candidate_id] = (

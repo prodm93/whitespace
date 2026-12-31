@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from whitespace.agents._citations import without_record_keys
 from whitespace.schemas.critique import CandidateLike
 from whitespace.schemas.question import ProposedQuestion
 
@@ -59,6 +60,9 @@ def parse_proposed_questions(
             continue
         if not isinstance(title, str):
             continue
+        question, rationale, hypothesis = map(
+            without_record_keys, (question, rationale, hypothesis)
+        )
         if purpose not in ("clarify", "unlock"):
             continue
         if not question.strip() or not rationale.strip() or not hypothesis.strip():
