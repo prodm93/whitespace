@@ -123,7 +123,14 @@ def _sdk_modules() -> dict[str, types.ModuleType]:
     }
 
 
-_SDK_BOUND_MODULES = ("handler", "_budget", "_dispatch", "_gap_step", "_ideation_step")
+_SDK_BOUND_MODULES = (
+    "handler",
+    "_budget",
+    "_dispatch",
+    "_gap_step",
+    "_ideation_step",
+    "_ideation_retrieval_step",
+)
 
 
 def install_sdk_stubs(monkeypatch: Any) -> None:

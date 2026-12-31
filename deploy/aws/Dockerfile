@@ -29,6 +29,8 @@ COPY deploy/aws/lambda/pipeline_orchestrator/handler.py \
      deploy/aws/lambda/pipeline_orchestrator/_reservation_state.py \
      deploy/aws/lambda/pipeline_orchestrator/_gap_step.py \
      deploy/aws/lambda/pipeline_orchestrator/_ideation_step.py \
+     deploy/aws/lambda/pipeline_orchestrator/_ideation_progress.py \
+     deploy/aws/lambda/pipeline_orchestrator/_ideation_retrieval_step.py \
      deploy/aws/lambda/pipeline_orchestrator/_gap_actions.py \
      deploy/aws/lambda/pipeline_orchestrator/_budget.py \
      deploy/aws/lambda/pipeline_orchestrator/_deadline.py \

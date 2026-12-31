@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from _durable_fakes import FakeClock
+from _ideation_retrieval_fakes import ScriptedGraph
 from _saas_bucket_fakes import (
     CuttingContext as CuttingContext,
 )
@@ -130,15 +131,32 @@ class FakeGapStages:
 
 @dataclass
 class FakeIdeationStages:
-    """The two ideation stages; ``first_delay`` makes the first one slow."""
+    """The two ideation stages; ``first_delay`` makes the first one slow. The searches before
+    them run on ``graph``, and ``evidence`` holds what each first stage was given."""
 
     calls: list[tuple[str, Any]] = field(default_factory=list)
     finished: int = 0
     first_delay: float = 0.0
     proposals_for: dict[str, list[str]] | None = None
     jobs: list[str] = field(default_factory=list)
+    graph: ScriptedGraph = field(default_factory=ScriptedGraph)
+    evidence: list[Any] = field(default_factory=list)
+    explorer: Any = None
 
-    async def first(self, selected_needs: list[Any], profile: Any, *, fresh_start: bool) -> Any:
+    @property
+    def retrieval(self) -> Any:
+        return self.graph.retrieval()
+
+    async def first(
+        self,
+        selected_needs: list[Any],
+        profile: Any,
+        *,
+        fresh_start: bool,
+        completed: Any = None,
+        exploration: Any = None,
+    ) -> Any:
+        self.evidence.append(completed)
         self.calls.append(("first", [n.title for n in selected_needs]))
         if self.first_delay:
             import asyncio
