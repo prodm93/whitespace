@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import TypeVar
 
 from whitespace.agents._citations import without_keys
+from whitespace.retrieval_errors import RetrievalFatalError
 from whitespace.schemas.critique import CandidateLike, CriticReport
 from whitespace.schemas.profile import ProfessionalProfile
 
@@ -33,11 +34,15 @@ async def collect_batches(
 ) -> list[tuple[str, T]]:
     """Gather per-role tasks, dropping individual failures with a warning.
 
-    Cancellation is always propagated. When ``require_any`` is true and every
-    scheduled role failed, raises ``AllCouncilMembersFailedError`` so complete
-    council failure is never mistaken for a legitimately empty result.
+    Cancellation and fatal retrieval errors are always propagated. When
+    ``require_any`` is true and every scheduled role failed, raises
+    ``AllCouncilMembersFailedError``, so that complete failure is never mistaken
+    for a legitimately empty result.
     """
     raw = await asyncio.gather(*tasks, return_exceptions=True)
+    for outcome in raw:
+        if isinstance(outcome, RetrievalFatalError):
+            raise outcome
     batches: list[tuple[str, T]] = []
     errors: list[BaseException] = []
     for role, outcome in zip(roles, raw, strict=True):

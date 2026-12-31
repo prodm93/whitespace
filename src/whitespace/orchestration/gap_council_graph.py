@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-import logging
 import uuid
 from typing import Any, cast
 
 from langgraph.graph import END, StateGraph
 
+from whitespace.agents._council_explorer import CouncilExploration, CouncilExplorer
 from whitespace.agents.council.gap_critic import GapCritic
 from whitespace.agents.council.gap_identifier import GapIdentifier
 from whitespace.agents.council.gap_synthesiser import GapSynthesiser
 from whitespace.agents.council.question_gate import QuestionGate
 from whitespace.orchestration._council_common import should_revise
+from whitespace.orchestration._council_sessions import local_exploration
 from whitespace.orchestration._gap_answer_stage import run_refine_node
 from whitespace.orchestration._gap_council_state import (
     GapCouncilState,
@@ -36,8 +37,6 @@ from whitespace.schemas.gap import UnmetNeed
 from whitespace.schemas.profile import ProfessionalProfile
 from whitespace.schemas.question import UserAnswer
 
-logger = logging.getLogger(__name__)
-
 
 class GapCouncilGraph:
     """Research first, ingest once, then a two-channel council."""
@@ -50,8 +49,10 @@ class GapCouncilGraph:
         research_stage: ResearchStage,
         question_gate: QuestionGate | None = None,
         snapshot_writer: GapSnapshotWriter | None = None,
+        explorer: CouncilExplorer | None = None,
     ) -> None:
         self._snapshot_writer = snapshot_writer
+        self._explorer = explorer
         self._identifiers = {i.role_name: i for i in identifiers}
         self._critic = critic
         self._synthesiser = synthesiser
@@ -139,6 +140,10 @@ class GapCouncilGraph:
         return needs, discards
 
     @property
+    def explorer(self) -> CouncilExplorer | None:
+        return self._explorer
+
+    @property
     def research(self) -> ResearchStage:
         return self._research
 
@@ -150,6 +155,7 @@ class GapCouncilGraph:
     async def identify(
         self,
         state: GapCouncilState,
+        exploration: CouncilExploration | None = None,
         *,
         gate_prior: bool = True,
         defer_discards: bool = False,
@@ -159,6 +165,7 @@ class GapCouncilGraph:
             self._identifiers,
             self._research,
             state,
+            exploration,
             gate_prior=gate_prior,
             defer_discards=defer_discards,
         )
@@ -174,7 +181,8 @@ class GapCouncilGraph:
         return await run_build_node(self._research, state)
 
     async def _run_identifiers(self, state: GapCouncilState) -> dict[str, Any]:
-        return await run_identifiers_node(self._identifiers, self._research, state)
+        run = await local_exploration(self._explorer, "gap", state["run_id"])
+        return await run_identifiers_node(self._identifiers, self._research, state, run)
 
     async def _run_question_gate(self, state: GapCouncilState) -> dict[str, Any]:
         if state.get("questions_enabled") is not True:

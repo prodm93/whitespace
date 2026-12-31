@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import logging
 
-from whitespace.agents._gap_actions import GraphActions
-from whitespace.agents._tool_loop import run_tool_loop
+from whitespace.agents._citations import cited_keys, entry_keys, mark_unsupported
+from whitespace.agents._council_exploration import ExplorationSession
+from whitespace.agents._role_evidence import render_role, trim
+from whitespace.agents._tool_loop import Toolkit
 from whitespace.agents.council._answer_prompts import GAP_REFINE_FORMAT, GAP_REFINE_PROMPT
 from whitespace.agents.council._answer_refinement import Refined, request_refinement
 from whitespace.agents.council._gap_candidates import (
@@ -15,9 +17,9 @@ from whitespace.agents.council._gap_candidates import (
     refined_gaps,
     revised_gaps,
 )
+from whitespace.agents.council._gap_exploration import explore_graph
 from whitespace.agents.council._gap_prompts import (
     CONCLUDE_PROMPT,
-    EXPLORE_PROMPT,
     GAP_REVISIONS_FORMAT,
     GAPS_FORMAT,
     NEIGHBOUR_CONCLUDE_BLOCK,
@@ -34,8 +36,6 @@ from whitespace.schemas.profile import ProfessionalProfile
 
 logger = logging.getLogger(__name__)
 
-_MAX_TOOL_CALLS = 8
-
 
 class GapIdentifier:
     """One council member: crafts research queries, then analyses the
@@ -51,7 +51,7 @@ class GapIdentifier:
         config: Config,
         router: ModelRouter,
         role_name: str,
-        graph_actions: GraphActions,
+        graph_actions: Toolkit | None = None,
     ) -> None:
         self._config = config
         self._router = router
@@ -80,20 +80,27 @@ class GapIdentifier:
         raw_findings: str,
         memory: str = "",
         neighbours: str = "",
+        *,
+        domain: str = "",
+        session: ExplorationSession | None = None,
     ) -> GapExploration:
-        """Explore the graph, then conclude gaps from both channels."""
+        """Explore the graph, then conclude gaps from both channels.
+
+        With a ``session`` the member uses that session's tools and time limit, and its
+        records are returned with stable keys. Without one it uses its own toolkit and
+        returns only the transcript.
+        """
         logger.info("GapIdentifier[%s]: exploring graph", self._role_name)
-        exploration = await run_tool_loop(
+        subject = f"## RESEARCH DOMAIN\n\n{domain.strip()}\n\n" if domain.strip() else ""
+        exploration, evidence = await explore_graph(
             self._router,
-            role=self._role_name,
-            system_prompt=EXPLORE_PROMPT,
-            user_prompt=f"## USER PROFILE\n\n{format_profile(profile)}",
+            self._role_name,
+            f"{subject}## USER PROFILE\n\n{format_profile(profile)}",
+            session=session,
             toolkit=self._graph,
-            max_tool_calls=_MAX_TOOL_CALLS,
-            temperature=0.7,
         )
         user_msg = (
-            f"## RAW RESEARCH FINDINGS\n\n{raw_findings}\n\n"
+            f"{subject}## RAW RESEARCH FINDINGS\n\n{raw_findings}\n\n"
             f"## GRAPH EXPLORATION\n\n{exploration}\n\n"
             f"## USER PROFILE\n\n{format_profile(profile)}"
         )
@@ -113,6 +120,13 @@ class GapIdentifier:
         model_id = result["model_id"]
         parsed = json.loads(result["content"])
         gaps = [gap_from_item(g, model_id) for g in parsed.get("gaps", [])]
+        records = {}
+        if evidence is not None:
+            gaps = mark_unsupported(gaps, raw_findings, evidence.keys)
+            named = entry_keys((e for gap in gaps for e in gap.evidence), evidence.keys)
+            named |= cited_keys(" ".join(gap.description for gap in gaps))
+            kept = trim(evidence, named)
+            exploration, records = render_role(kept), kept.model_dump(mode="json")
         logger.info(
             "GapIdentifier[%s]: surfaced %d candidate gaps via %s",
             self._role_name,
@@ -125,6 +139,7 @@ class GapIdentifier:
             proposed_questions=parse_proposed_questions(
                 parsed.get("questions_for_user"), self._role_name
             ),
+            records=records,
         )
 
     async def revise(

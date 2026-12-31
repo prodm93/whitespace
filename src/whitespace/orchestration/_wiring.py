@@ -82,7 +82,7 @@ def build_run_pipeline(
     """
     if config.mode == "saas":
         require_tenant_id(config.graphiti_namespace)
-    from whitespace.agents._gap_actions import GraphActions
+    from whitespace.agents._council_explorer import build_explorer
     from whitespace.agents.council.gap_critic import GapCritic
     from whitespace.agents.council.gap_identifier import GapIdentifier
     from whitespace.agents.council.gap_synthesiser import GapSynthesiser
@@ -143,10 +143,7 @@ def build_run_pipeline(
         WebSearch(exa_api_key=config.exa_api_key),
     )
     prior_art = PriorArtAgent(config, executor)
-    gap_identifiers = [
-        GapIdentifier(config, router, f"gap_identifier_{i}", GraphActions(config, graph_tools))
-        for i in range(1, 4)
-    ]
+    gap_identifiers = [GapIdentifier(config, router, f"gap_identifier_{i}") for i in range(1, 4)]
     idea_ideators = [IdeaIdeator(config, router, f"idea_ideator_{i}") for i in range(1, 4)]
     dedup = SemanticDeduplicator(graphiti)
     snapshot_writer = None
@@ -158,6 +155,7 @@ def build_run_pipeline(
         from whitespace.agents.council.question_gate import QuestionGate
 
         question_gate = QuestionGate(config, router, dedup, session_store)
+    explorer = build_explorer(config, graph_tools, router)
     gap_council = GapCouncilGraph(
         gap_identifiers,
         GapCritic(config, router),
@@ -165,6 +163,7 @@ def build_run_pipeline(
         ResearchStage(prior_art, dedup, Normaliser(), ingest_graph, store=session_store),
         question_gate=question_gate,
         snapshot_writer=snapshot_writer,
+        explorer=explorer,
     )
     ideation_council = IdeationCouncilGraph(
         idea_ideators,

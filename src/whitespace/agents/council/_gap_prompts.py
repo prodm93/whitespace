@@ -58,8 +58,8 @@ For each gap:
 - **description**: 3-5 sentences covering what the gap is, why it \
 matters, and which evidence (cite the channel) supports it
 - **evidence**: the exact evidence behind this gap: finding keys from the RAW RESEARCH \
-FINDINGS channel (e.g. "[F7]") and short references for graph-channel support (e.g. \
-"graph: path from the user's electrochemistry work to the ceramic cracking limitation"). \
+FINDINGS channel (e.g. "[F7]") and keys of records in the GRAPH EXPLORATION channel \
+(e.g. "[G1.3]"), each exactly as shown there. Never write a key that you were not shown. \
 Cite at least one item per gap; claims without citations will be treated as unsupported.
 
 ## QUESTIONS FOR THE USER

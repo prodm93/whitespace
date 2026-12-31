@@ -10,7 +10,9 @@ import logging
 import time
 from typing import Any
 
+from whitespace.agents._council_explorer import CouncilExploration, CouncilExplorer
 from whitespace.error_report import error_place
+from whitespace.orchestration._council_sessions import local_exploration
 from whitespace.orchestration._gap_council_state import (
     GapCouncilState,
     build_initial_gap_state,
@@ -165,17 +167,38 @@ class GapStages:
             "pending": result.pending,
         }
 
-    async def identify(
-        self, state: dict[str, Any], cache: VectorCache | None, *, embed_misses: bool = True
-    ) -> dict[str, Any]:
-        """Gap finders and duplicate gate; skips gate when ``embed_misses`` is false."""
+    @property
+    def explorer(self) -> CouncilExplorer | None:
+        return self._council.explorer
+
+    async def clean(self, state: dict[str, Any]) -> None:
+        """Remove what repeated build steps of this run left twice in the graph."""
         mid = load_mid_state(state)
         item_count = len(mid["doc_paths"]) + len(mid.get("findings", []))
         if item_count > 0:
             await self._research.clean_run_duplicates(mid["run_id"], item_count)
+
+    async def identify(
+        self,
+        state: dict[str, Any],
+        cache: VectorCache | None,
+        *,
+        embed_misses: bool = True,
+        cleaned: bool = False,
+        exploration: CouncilExploration | None = None,
+    ) -> dict[str, Any]:
+        """Gap finders and duplicate gate; skips gate when ``embed_misses`` is false.
+
+        The graph is cleaned first unless it is ``cleaned`` already, and grouped here unless
+        ``exploration`` holds the groups or the reason why there are none.
+        """
+        if not cleaned:
+            await self.clean(state)
+        mid = load_mid_state(state)
+        run = exploration or await local_exploration(self.explorer, "gap", mid["run_id"])
         with self._dedup.cached(cache, embed_misses=embed_misses):
             identified: GapCouncilState = await self._council.identify(
-                mid, gate_prior=embed_misses, defer_discards=True
+                mid, run, gate_prior=embed_misses, defer_discards=True
             )
         return dump_mid_state(identified)
 
