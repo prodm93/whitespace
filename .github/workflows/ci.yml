@@ -70,6 +70,35 @@ jobs:
         run: npm run build
         working-directory: frontend
 
+  # ---------- Neo4j integration ----------
+  neo4j-integration:
+    name: Neo4j Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
+
+      - name: Install Python dependencies
+        run: python -m pip install -e ".[dev]"
+
+      - name: Graph tests on a fresh Neo4j
+        run: |
+          rm -f neo4j-results.xml
+          python -m pytest -q integration/test_graphiti_fresh_neo4j.py --junitxml=neo4j-results.xml
+
+      - name: Every test ran and passed
+        if: always()
+        run: python scripts/check_junit.py neo4j-results.xml
+
   # ---------- OpenGrep SAST ----------
   sast:
     name: OpenGrep SAST
