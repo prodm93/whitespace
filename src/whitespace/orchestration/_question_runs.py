@@ -91,7 +91,7 @@ class QuestionRuns:
                 raise NoPendingPause("no run is waiting for answers")
             answers = _normalise(pause, submission)
             halves = self._halves[pause.stage]
-            status = await self._shell.status(pause.thread_id, halves)
+            status = (await self._shell.progress(pause.thread_id, halves)).status
             if status == "missing":
                 await self._store.delete_pending_pause(pause.pause_id)
                 await self._expire(pause)

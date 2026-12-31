@@ -145,7 +145,7 @@ async def _check_pause(store: SqliteSessionStore, runs: QuestionRuns, stage: str
     assert records and all(r.run_id == "job-1" for r in records)
     pause = await store.get_pending_pause()
     assert pause is not None and (pause.job_id, pause.thread_id) == ("job-1", "job-1")
-    assert await runs._shell.status("job-1", runs._halves[stage]) == "awaiting"
+    assert (await runs._shell.progress("job-1", runs._halves[stage])).status == "awaiting"
     return pause.questions[0].question_id
 
 

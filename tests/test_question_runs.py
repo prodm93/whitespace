@@ -141,7 +141,7 @@ async def test_discarding_a_pause_clears_the_row_expires_the_questions_and_the_t
 
     assert await store.get_pending_pause() is None
     assert (await _records(store))["q-1"].status == "expired"
-    assert await shell.status("job-1", halves) == "missing"
+    assert (await shell.progress("job-1", halves)).status == "missing"
     assert await runs.discard_pending() is False
 
 

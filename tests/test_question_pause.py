@@ -64,7 +64,7 @@ async def test_a_run_with_questions_pauses_before_the_second_half(tmp_path: Path
     assert outcome.questions == [_QUESTION]
     assert outcome.result is None
     assert halves.second_answers == []
-    assert await shell.status("job-1", halves) == "awaiting"
+    assert (await shell.progress("job-1", halves)).status == "awaiting"
 
 
 async def test_a_new_shell_on_the_same_file_continues_the_run(tmp_path: Path) -> None:
@@ -77,7 +77,7 @@ async def test_a_new_shell_on_the_same_file_continues_the_run(tmp_path: Path) ->
     assert outcome.result == {"needs": ["job-1"], "answers": _ANSWERS}
     assert halves.first_calls == 1
     assert halves.second_answers == [_ANSWERS]
-    assert await restarted.status("job-1", halves) == "complete"
+    assert (await restarted.progress("job-1", halves)).status == "complete"
 
 
 async def test_a_second_continue_returns_the_stored_result_and_runs_nothing(
@@ -101,7 +101,7 @@ async def test_a_discarded_thread_is_missing(tmp_path: Path) -> None:
 
     await shell.discard("job-1")
 
-    assert await shell.status("job-1", halves) == "missing"
+    assert (await shell.progress("job-1", halves)).status == "missing"
     with pytest.raises(NoPendingPause):
         await shell.resume("job-1", halves, _ANSWERS)
 
@@ -112,7 +112,7 @@ async def test_a_failed_second_half_is_retried_with_replaced_answers(tmp_path: P
     await shell.run("job-1", halves, {"run_id": "job-1"})
     with pytest.raises(RuntimeError, match="second half failed"):
         await shell.resume("job-1", halves, _ANSWERS)
-    assert await shell.status("job-1", halves) == "second_half_pending"
+    assert (await shell.progress("job-1", halves)).status == "second_half_pending"
 
     outcome = await _shell(tmp_path).resume("job-1", halves, _OTHER)
 
