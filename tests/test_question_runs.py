@@ -85,12 +85,14 @@ async def test_a_partial_submission_skips_the_rest_and_a_blank_answer_is_skipped
     ]
 
 
-async def test_a_fully_skipped_submission_still_completes(tmp_path: Path) -> None:
-    runs, store, _, _ = await make_runs(tmp_path, [make_record("q-1")])
+@pytest.mark.parametrize("status", ["skipped", "expired"])
+async def test_a_fully_skipped_submission_still_completes(tmp_path: Path, status: str) -> None:
+    runs, store, halves, _ = await make_runs(tmp_path, [make_record("q-1")])
     await runs.start("gap", "job-1", {"run_id": "job-1"})
 
-    await runs.resume([_answer("q-1", status="skipped")])
+    await runs.resume([_answer("q-1", "Not sent", status=status)])
 
+    assert halves.second_answers == [[{"question_id": "q-1", "status": "skipped", "answer": ""}]]
     assert await store.get_gap_run("job-1") is not None
     assert await store.get_pending_pause() is None
 

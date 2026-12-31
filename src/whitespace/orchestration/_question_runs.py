@@ -8,9 +8,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from whitespace.orchestration._council_halves import CouncilHalves
+from whitespace.orchestration._question_answers import normalise
 from whitespace.orchestration._question_pause import PauseOutcome, QuestionPauseShell
 from whitespace.orchestration._question_types import (
-    AnswersDoNotMatch,
     AnswersLocked,
     NoPendingPause,
     PauseAlreadyPending,
@@ -89,7 +89,7 @@ class QuestionRuns:
             pause = await self._store.get_pending_pause()
             if pause is None:
                 raise NoPendingPause("no run is waiting for answers")
-            answers = _normalise(pause, submission)
+            answers = normalise(pause, submission)
             halves = self._halves[pause.stage]
             status = (await self._shell.progress(pause.thread_id, halves)).status
             if status == "missing":
@@ -191,18 +191,3 @@ class QuestionRuns:
                 result["discards"],
                 job_id=job_id,
             )
-
-
-def _normalise(pause: PendingPause, submission: list[UserAnswer]) -> list[UserAnswer]:
-    """One answer for each asked question: a missing entry or a blank answer is skipped."""
-    by_id = {a.question_id: a for a in submission}
-    if not any(q.question_id in by_id for q in pause.questions):
-        raise AnswersDoNotMatch("the answers name no question of the waiting run")
-    normalised: list[UserAnswer] = []
-    for question in pause.questions:
-        entry = by_id.get(question.question_id)
-        if entry is None or (entry.status == "answered" and not entry.answer.strip()):
-            normalised.append(UserAnswer(question_id=question.question_id, status="skipped"))
-        else:
-            normalised.append(entry)
-    return normalised
