@@ -1,4 +1,4 @@
-"""SaaS ideation is two saved steps: the council's first half, then its second half."""
+"""SaaS ideation is saved step by step: selection, searches, first half and second half."""
 
 from __future__ import annotations
 
@@ -41,13 +41,19 @@ def _ideate(
     return _handle_ideation(session, context, args, "job-1", False, call)
 
 
-def test_ideation_is_two_steps_in_order_with_todays_result(pipeline: FakePipeline) -> None:
+def test_ideation_runs_its_steps_in_order_with_todays_result(pipeline: FakePipeline) -> None:
     context = FakeDurableContext()
     session = _session()
 
     summary = _ideate(context, session)
 
-    assert context.step_calls == ["ideation_first-0-0", "ideation_finish-0-0"]
+    assert context.step_calls == [
+        "ideation_select-0-0",
+        "ideation_retrieve-0-0_1",
+        "ideation_communities-0-0",
+        "ideation_first-0-0",
+        "ideation_finish-0-0",
+    ]
     assert summary == "Ideation complete. 1 proposals: Idea X"
     assert session["proposal_titles"] == ["Idea X"]
     assert len(session["proposals_refs"]) == 1
@@ -67,7 +73,7 @@ def test_ideation_is_two_steps_in_order_with_todays_result(pipeline: FakePipelin
         ({"needs": []}, "Cannot run: no gap results yet. Run gap analysis first.", True),
     ],
 )
-def test_a_refusal_ends_in_the_first_step_with_todays_text(
+def test_a_refusal_ends_in_the_selection_with_todays_text(
     pipeline: FakePipeline, extra: dict[str, Any], text: str, blocked: bool
 ) -> None:
     context = FakeDurableContext()
@@ -75,7 +81,7 @@ def test_a_refusal_ends_in_the_first_step_with_todays_text(
 
     summary = _ideate(context, session)
 
-    assert context.step_calls == ["ideation_first-0-0"]
+    assert context.step_calls == ["ideation_select-0-0"]
     assert summary.endswith(text)
     assert (session.get("blocked_reason") == summary) is blocked
     assert pipeline.ideation_stages.calls == []
@@ -102,13 +108,14 @@ def test_a_first_half_past_its_time_box_fails_the_job(
     import _budget
 
     pipeline.ideation_stages.first_delay = 5.0
-    monkeypatch.setattr(_budget, "grant", lambda _c, _f, cap=None: 0.05)
+    monkeypatch.setattr(_budget, "grant", lambda _c, _f, cap=None: cap or 0.05)
     context = FakeDurableContext()
 
     with pytest.raises(_budget.StageTimeoutError):
         _ideate(context, _session())
 
-    assert context.step_calls == ["ideation_first-0-0"]
+    assert context.step_calls[-1] == "ideation_first-0-0"
+    assert pipeline.ideation_stages.finished == 0
 
 
 def test_two_ideation_calls_in_one_job_keep_both_runs_and_each_replays(

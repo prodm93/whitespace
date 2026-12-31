@@ -158,6 +158,7 @@ def test_interrupted_search_recovers_saved_checkpoint_without_overwriting(
 def test_interrupted_ideation_first_recovers_saved_checkpoint_without_repeating(
     monkeypatch: pytest.MonkeyPatch, request: Any
 ) -> None:
+    import _ideation_retrieval_step
     import _ideation_step
     import _runtime
     from _budget import Deadline
@@ -180,12 +181,20 @@ def test_interrupted_ideation_first_recovers_saved_checkpoint_without_repeating(
     }
     args = {"selected_titles": ["A"]}
 
-    _runtime.run(
-        _ideation_step._ideation_first_action("job-1", "0-0", session, args, False, Deadline(600))
-    )
-    _runtime.run(
-        _ideation_step._ideation_first_action("job-1", "0-0", session, args, False, Deadline(600))
-    )
+    async def attempt() -> None:
+        selected = await _ideation_retrieval_step._ideation_select_action(
+            "job-1", "0-0", session, args, False
+        )
+        if selected["saved"]:
+            return
+        retrieved = await _ideation_retrieval_step._ideation_retrieve_action(
+            "job-1", "0-0", None, Deadline(600)
+        )
+        for _ in range(2):
+            await _ideation_step._ideation_first_action("job-1", "0-0", retrieved, Deadline(600))
+
+    _runtime.run(attempt())
+    _runtime.run(attempt())
 
     saved = _runtime.run(load_stage("job-1", "ideated", call="0-0"))
     assert saved["v"] == 1
