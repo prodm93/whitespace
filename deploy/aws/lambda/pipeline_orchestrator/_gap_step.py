@@ -6,8 +6,6 @@ from typing import Any
 
 from _budget import run_slices, run_stage, run_sync_unit, run_unit
 from _gap_actions import (
-    MAX_ITEMS,
-    TooManyItemsError,
     _gap_build_action,
     _gap_dedup_action,
     _gap_embed_action,
@@ -16,12 +14,13 @@ from _gap_actions import (
     _gap_ontology_action,
     _gap_prepare_action,
     _gap_search_action,
+    too_many_items,
 )
 from _reservation_ops import _convert_reservation, _release_reservation
 from _reservation_state import ReservationMode
 from aws_durable_execution_sdk_python import DurableContext
 
-from whitespace.agents._graph_items import GraphBuildError
+from whitespace.agents._graph_items import GraphBuildError, nothing_added
 
 
 def _names(results: list[dict[str, Any]]) -> list[str]:
@@ -66,9 +65,7 @@ def _run_gap_steps(
         lambda b, d, n=list(names): _gap_dedup_action(job_id, n, semantic, b, d),
     )
     if dedup[-1].get("too_many"):
-        raise TooManyItemsError(
-            f"The graph build has {dedup[-1]['too_many']} items; the limit is {MAX_ITEMS}"
-        )
+        raise too_many_items(int(dedup[-1]["too_many"]))
     items, group = int(dedup[-1]["items"]), int(dedup[-1]["group"])
     run_stage(context, "gap_ontology", lambda d: _gap_ontology_action(job_id, d))
     total_processed = 0
@@ -88,7 +85,7 @@ def _run_gap_steps(
             )
             total_processed += int(single.get("processed", 0))
     if items > 0 and total_processed == 0:
-        raise GraphBuildError(f"All {items} graph build items failed")
+        raise GraphBuildError(nothing_added(items))
     identified = run_stage(
         context, "gap_identify", lambda d, n=list(names): _gap_identify_action(job_id, n, embed, d)
     )

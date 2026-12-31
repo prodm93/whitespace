@@ -169,7 +169,7 @@ def test_more_than_8000_items_fail_the_job(pipeline: FakePipeline) -> None:
 
     pipeline.gap_stages = FakeGapStages(items=8001)
 
-    with pytest.raises(TooManyItemsError):
+    with pytest.raises(TooManyItemsError, match="8001 documents and findings"):
         _gap(FakeDurableContext(), _session())
 
 

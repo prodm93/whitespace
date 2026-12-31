@@ -102,7 +102,7 @@ def test_gap_step_fails_when_every_graph_build_item_fails(
     _runtime.run(_runtime.open_run("u1"))
 
     session = {"profile": _profile().model_dump(), "domain": "solar", "doc_paths": []}
-    with pytest.raises(GraphBuildError):
+    with pytest.raises(GraphBuildError, match="None of the .* could be added"):
         _gap_step._handle_gap_analysis(
             FakeDurableContext(), session, "job-all-fail", "u1", False, "required"
         )

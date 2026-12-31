@@ -24,6 +24,14 @@ class TooManyItemsError(Exception):
     """The graph build would need more steps than one execution may hold."""
 
 
+def too_many_items(items: int) -> TooManyItemsError:
+    return TooManyItemsError(
+        f"This run has {items} documents and findings for the knowledge graph; the limit is "
+        f"{MAX_ITEMS}. Use fewer documents, or start fresh from the gap results to leave out "
+        "the findings of earlier runs."
+    )
+
+
 async def _gap_prepare_action(
     job_id: str, session_snap: dict[str, Any], fresh_start: bool, deadline: Deadline
 ) -> dict[str, Any]:
