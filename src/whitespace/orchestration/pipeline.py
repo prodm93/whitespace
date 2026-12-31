@@ -14,7 +14,7 @@ from whitespace.domain import IngestResult
 from whitespace.graph.graphiti_client import GraphitiClient
 from whitespace.graph.neo4j_client import Neo4jClient
 from whitespace.models.router import ModelRouter
-from whitespace.orchestration._memory import load_gap_memory, load_ideation_negatives
+from whitespace.orchestration._memory import load_gap_memory
 from whitespace.orchestration._pipeline_lifecycle import PipelineLifecycleMixin
 from whitespace.orchestration._pipeline_questions import PipelineQuestionsMixin
 from whitespace.orchestration._pipeline_stages import PipelineStagesMixin
@@ -36,8 +36,6 @@ if TYPE_CHECKING:
     from whitespace.orchestration._shared_clients import SharedClients
 
 logger = logging.getLogger(__name__)
-
-_IDEATION_QUERY = "Retrieve patent landscape context for ideation on unmet needs"
 
 
 class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin, PipelineStagesMixin):
@@ -182,24 +180,18 @@ class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin, PipelineStagesMix
         """
         logger.info("Pipeline.ideate: %d selected needs", len(selected_needs))
         run_id = run_id or str(uuid.uuid4())
-        context = await self._ideation_context(fresh_start)
+        prepared = await self._ideation_context(selected_needs, profile, fresh_start)
         proposals, discards = await self._ideation_council.run(
             selected_needs,
-            context,
+            prepared.text,
             profile,
+            prepared=prepared,
         )
         titles = [n.title for n in selected_needs]
         await save_idea_result(
             self._store, run_id, gap_run_id, titles, proposals, discards, job_id=job_id
         )
         return proposals
-
-    async def _ideation_context(self, fresh_start: bool) -> str:
-        """Graph context for ideation, plus earlier proposals and rejections unless fresh."""
-        context = await self._context_agent.run(_IDEATION_QUERY)
-        if not fresh_start:
-            context += await load_ideation_negatives(self._store)
-        return context
 
     async def query(self, question: str) -> str:
         return await self._query.run(question)

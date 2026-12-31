@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from whitespace.orchestration._ideation_council_state import (
     build_initial_ideation_state,
@@ -17,6 +16,24 @@ from whitespace.schemas.gap import UnmetNeed
 from whitespace.schemas.profile import ProfessionalProfile
 from whitespace.store.base import SessionStore
 
+if TYPE_CHECKING:
+    from whitespace.agents._council_explorer import CouncilExploration, CouncilExplorer
+    from whitespace.agents._ideation_evidence import CompletedRetrieval, PreparedIdeation
+    from whitespace.agents._ideation_retrieval import IdeationRetrieval
+
+
+class ContextFor(Protocol):
+    """Prepares the evidence for the selected needs; ``completed`` replaces the searches."""
+
+    async def __call__(
+        self,
+        needs: list[UnmetNeed],
+        profile: ProfessionalProfile,
+        fresh_start: bool,
+        *,
+        completed: CompletedRetrieval | None = None,
+    ) -> PreparedIdeation: ...
+
 
 class IdeationStages:
     """The ideation council's first half, then its second half and the save."""
@@ -25,11 +42,19 @@ class IdeationStages:
         self,
         council: IdeationCouncilGraph,
         store: SessionStore | None,
-        context_for: Callable[[bool], Awaitable[str]],
+        context_for: ContextFor,
+        *,
+        retrieval: IdeationRetrieval | None = None,
     ) -> None:
+        self.retrieval = retrieval
         self._council = council
         self._store = store
         self._context_for = context_for
+
+    @property
+    def explorer(self) -> CouncilExplorer | None:
+        """What groups the graph and gives the ideators their tools; none without a graph."""
+        return self._council.explorer
 
     async def first(
         self,
@@ -37,19 +62,31 @@ class IdeationStages:
         profile: ProfessionalProfile,
         *,
         fresh_start: bool,
+        completed: CompletedRetrieval | None = None,
+        exploration: CouncilExploration | None = None,
     ) -> dict[str, Any]:
-        """Ideas for the selected needs, novelty-checked, with questions off."""
+        """Ideas for the selected needs, novelty-checked, with questions off.
+
+        ``completed`` replaces the searches for the needs, and ``exploration`` the grouping of
+        the graph.
+        """
+        prepared = await self._context_for(
+            selected_needs, profile, fresh_start, completed=completed
+        )
         initial = build_initial_ideation_state(
             selected_needs,
             profile,
-            await self._context_for(fresh_start),
+            prepared.text,
             run_id="",
             gap_run_id="",
             domain="",
             questions_enabled=False,
             prior_idea_texts=[],
+            prepared=prepared,
         )
-        return dump_ideation_state(await self._council.run_first_half(initial))
+        return dump_ideation_state(
+            await self._council.run_first_half(initial, exploration=exploration)
+        )
 
     async def finish(
         self, state: dict[str, Any], *, run_id: str, gap_run_id: str, job_id: str

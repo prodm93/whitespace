@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _fake_sessions_table import install_sessions_table
+from _ideation_evidence_helpers import graph_context
 
 from whitespace.schemas.profile import ProfessionalProfile
 from whitespace.store.base import IdeaRun
@@ -27,10 +28,7 @@ async def test_a_finish_run_again_after_its_save_returns_the_saved_proposals(
     store = SqliteSessionStore(tmp_path / "s.db")
     council = _council()
 
-    async def context_for(fresh_start: bool) -> str:
-        return "Graph context"
-
-    stages = IdeationStages(council.graph, store, context_for)
+    stages = IdeationStages(council.graph, store, graph_context)
     state: dict[str, Any] = json.loads(
         json.dumps(await stages.first([_NEED], ProfessionalProfile(), fresh_start=False))
     )

@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any, Literal
 
 import pytest
+from _ideation_evidence_helpers import graph_context
 from _question_runs_helpers import FakeGapHalves, make_record
 
+from whitespace.agents._ideation_evidence import PreparedIdeation
 from whitespace.api import handlers
 from whitespace.api.state import AppState
 from whitespace.orchestration._pipeline_questions import PipelineQuestionsMixin
@@ -84,8 +86,8 @@ class _FakePipeline(PipelineQuestionsMixin):
         self._question_runs = runs
         self.router = router
 
-    async def _ideation_context(self, fresh_start: bool) -> str:
-        return "graph context"
+    async def _ideation_context(self, *args: Any, **kwargs: Any) -> PreparedIdeation:
+        return await graph_context(*args, **kwargs)
 
 
 async def _run_two_call_scenario(

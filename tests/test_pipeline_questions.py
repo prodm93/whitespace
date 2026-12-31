@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _ideation_retrieval_fakes import ScriptedGraph
 from _pipeline_questions_helpers import _NEEDS, _PROPOSAL, _pipeline
 from _question_runs_helpers import NEED, make_record
 
@@ -98,8 +99,8 @@ async def test_without_question_runs_the_question_methods_report_nothing() -> No
 
 @pytest.mark.protects("gap-and-idea-runs-saved")
 async def test_ideate_still_stores_its_discards_and_run(tmp_path: Path) -> None:
-    store = SqliteSessionStore(tmp_path / "s.db")
-    pipeline = _pipeline(store=store)
+    store, graph = SqliteSessionStore(tmp_path / "s.db"), ScriptedGraph()
+    pipeline = _pipeline(store=store, graph=graph)
     pipeline._ideation_council.run.return_value = (  # type: ignore[attr-defined]
         [IdeationProposal.model_validate(_PROPOSAL)],
         [{"title": "Gas sniffer", "description": "d", "reason": "dup"}],
@@ -114,7 +115,8 @@ async def test_ideate_still_stores_its_discards_and_run(tmp_path: Path) -> None:
     stored = await store.get_idea_run("idea-1")
     assert stored is not None and (stored.gap_run_id, stored.job_id) == ("gap-1", "job-9")
     assert len(await store.list_discards("idea")) == 3
-    assert pipeline._context_agent.run.await_count == 3  # type: ignore[attr-defined]
+    assert len(graph.queries) == 3
+    pipeline._context_agent.run.assert_not_awaited()  # type: ignore[attr-defined]
     council_run = pipeline._ideation_council.run  # type: ignore[attr-defined]
     contexts = [call.args[1] for call in council_run.await_args_list]
     negatives = "ALREADY GENERATED OR REJECTED IDEAS"

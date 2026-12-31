@@ -10,7 +10,11 @@ from whitespace.orchestration._ideation_council_state import (
     build_initial_ideation_state,
     dump_ideation_state,
 )
-from whitespace.orchestration._memory import load_gap_memory, load_ideation_prior_texts
+from whitespace.orchestration._memory import (
+    load_gap_memory,
+    load_ideation_negatives,
+    load_ideation_prior_texts,
+)
 from whitespace.orchestration._question_types import (
     NoPendingPause,
     PausedForQuestions,
@@ -24,6 +28,8 @@ from whitespace.schemas.question import QuestionRecord, UserAnswer
 from whitespace.store.base import PendingPause
 
 if TYPE_CHECKING:
+    from whitespace.agents._ideation_evidence import CompletedRetrieval, PreparedIdeation
+    from whitespace.agents._ideation_retrieval import IdeationRetrieval
     from whitespace.orchestration._question_runs import QuestionRuns
     from whitespace.store.base import SessionStore
     from whitespace.tools.dedup import SemanticDeduplicator
@@ -35,6 +41,7 @@ class PipelineQuestionsMixin:
     _store: SessionStore | None
     _dedup: SemanticDeduplicator
     _question_runs: QuestionRuns | None
+    _ideation_retrieval: IdeationRetrieval | None
 
     if TYPE_CHECKING:
 
@@ -60,7 +67,26 @@ class PipelineQuestionsMixin:
             job_id: str = "",
         ) -> list[IdeationProposal]: ...
 
-        async def _ideation_context(self, fresh_start: bool) -> str: ...
+    async def _ideation_context(
+        self,
+        needs: list[UnmetNeed],
+        profile: ProfessionalProfile,
+        fresh_start: bool,
+        *,
+        completed: CompletedRetrieval | None = None,
+    ) -> PreparedIdeation:
+        """Evidence for the selected needs, plus earlier proposals and rejections unless fresh.
+
+        The graph is searched for each need, or not at all when ``completed`` has the results.
+        """
+        if self._ideation_retrieval is None:
+            raise RuntimeError(
+                "This pipeline cannot search for selected gaps; build it with ideation retrieval"
+            )
+        if completed is None:
+            completed = await self._ideation_retrieval.collect(needs, profile)
+        negatives = "" if fresh_start else await load_ideation_negatives(self._store)
+        return self._ideation_retrieval.assemble(completed, negatives)
 
     async def analyse_gaps_with_questions(
         self,
@@ -125,17 +151,18 @@ class PipelineQuestionsMixin:
                 fresh_start=fresh_start,
                 job_id=job_id,
             )
-        context = await self._ideation_context(fresh_start)
+        prepared = await self._ideation_context(selected_needs, profile, fresh_start)
         prior = [] if fresh_start else await load_ideation_prior_texts(self._store)
         initial = build_initial_ideation_state(
             selected_needs,
             profile,
-            context,
+            prepared.text,
             run_id=run_id,
             gap_run_id=gap_run_id,
             domain=domain,
             questions_enabled=True,
             prior_idea_texts=prior,
+            prepared=prepared,
         )
         outcome = await self._question_runs.start(
             "ideation", run_id, dump_ideation_state(initial), saved_job_id=job_id or None

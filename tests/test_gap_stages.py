@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from _embedder_fakes import CountingEmbedder, FakeGraphiti, StepClock
 from _gap_stages_helpers import World, _finding, _json, _run_stages
+from _ideation_evidence_helpers import graph_context
 
 from whitespace.orchestration._gap_stages import GapStages
 from whitespace.orchestration._memory import load_gap_memory
@@ -143,10 +144,7 @@ async def test_the_two_ideation_stages_give_the_proposals_of_the_council_run(
     expected, _ = await whole.graph.run([_NEED], "Graph context", ProfessionalProfile())
     store = SqliteSessionStore(tmp_path / "s.db")
 
-    async def context_for(fresh_start: bool) -> str:
-        return "Graph context"
-
-    stages = IdeationStages(staged.graph, store, context_for)
+    stages = IdeationStages(staged.graph, store, graph_context)
     first = _json(await stages.first([_NEED], ProfessionalProfile(), fresh_start=False))
     out = await stages.finish(
         first, run_id="job-1-ideation-0-0", gap_run_id="gap-7", job_id="job-1"

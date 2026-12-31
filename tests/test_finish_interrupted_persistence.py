@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from _fake_sessions_table import install_sessions_table
 from _gap_stages_helpers import World, _finding, _json
+from _ideation_evidence_helpers import graph_context
 
 from whitespace.orchestration._ideation_stages import IdeationStages
 from whitespace.schemas.gap import UnmetNeed
@@ -143,10 +144,7 @@ async def test_interrupted_ideation_finish_never_publishes_a_rejected_candidate(
 
     council = _council()
 
-    async def context_for(_fresh: bool) -> str:
-        return "Graph context"
-
-    stages = IdeationStages(council.graph, store, context_for)
+    stages = IdeationStages(council.graph, store, graph_context)
     state: dict[str, Any] = json.loads(
         json.dumps(await stages.first([IDEA_NEED], ProfessionalProfile(), fresh_start=False))
     )

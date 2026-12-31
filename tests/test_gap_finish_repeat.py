@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import pytest
 from _fake_sessions_table import install_sessions_table
 from _gap_stages_helpers import World, _finding, _json
+from _ideation_evidence_helpers import graph_context
 
 from whitespace.schemas.gap import UnmetNeed
 from whitespace.schemas.profile import ProfessionalProfile
@@ -98,10 +99,7 @@ async def test_repeated_ideation_finish_after_empty_result_does_not_resynthesise
 
     council = _council()
 
-    async def context_for(fresh_start: bool) -> str:
-        return "Graph context"
-
-    stages = IdeationStages(council.graph, store, context_for)
+    stages = IdeationStages(council.graph, store, graph_context)
     state: dict[str, Any] = json.loads(
         json.dumps(await stages.first([IDEA_NEED], ProfessionalProfile(), fresh_start=False))
     )
