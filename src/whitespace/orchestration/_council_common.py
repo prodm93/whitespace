@@ -142,6 +142,19 @@ def build_flag_evidence(flags: dict[str, str]) -> str:
     )
 
 
+def writing_roles(report: CriticReport, pool: Sequence[CandidateLike]) -> set[str]:
+    """The roles behind the surviving candidates and behind those they were merged with."""
+    origin = {candidate.candidate_id: candidate.source_role for candidate in pool}
+    surviving = set(report.ranking)
+    merged = {
+        other
+        for assessment in report.assessments
+        if assessment.candidate_id in surviving
+        for other in assessment.merge_with
+    }
+    return {origin[candidate_id] for candidate_id in surviving | merged if candidate_id in origin}
+
+
 def resolve_final(report: CriticReport) -> CriticReport:
     """Resolve unresolved delegate_back verdicts once revision rounds are spent.
 

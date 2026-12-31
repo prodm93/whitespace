@@ -3,8 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime
+from typing import Any
 
+import pytest
+
+from whitespace.agents._graph_evidence import EvidenceRecord, KeyedRecord
+from whitespace.agents._role_evidence import RoleEvidence
+from whitespace.orchestration._gap_council_state import (
+    GapCouncilState,
+    dump_mid_state,
+    load_mid_state,
+)
+from whitespace.orchestration._gap_evidence import council_evidence, member_context, record_keys
 from whitespace.orchestration._research_stage import _MAX_FINDINGS_CHARS, format_findings
 from whitespace.orchestration._trail_rendering import (
     _MIN_TRAIL_CHUNKS,
@@ -17,6 +29,7 @@ from whitespace.orchestration._trail_rendering import (
     build_gap_references,
     render_trail,
 )
+from whitespace.retrieval_errors import CheckpointIntegrityError
 from whitespace.schemas.gap import CandidateGap
 from whitespace.schemas.research import RawFinding
 
@@ -293,3 +306,88 @@ class TestBuildExplorationContextA2:
             build_exploration_context({"role_a"}, {"role_a": trail}, {}, _ZeroScorer())
         )
         assert "Exploration by role_a" in result
+
+
+# ---------------------------------------------------------------------------
+# Saved graph records beside text transcripts
+# ---------------------------------------------------------------------------
+
+
+def _saved(code: str, *facts: str, closing: str = "finished") -> dict[str, Any]:
+    records = []
+    for number, text in enumerate(facts, 1):
+        fact = EvidenceRecord(
+            record_id=f"f-{number}",
+            relation="LIMITS",
+            origin_id="a",
+            target_id="b",
+            origin_name="Alpha",
+            target_name="Beta",
+            content=text,
+        )
+        records.append(KeyedRecord(key=f"{code}.{number}", record=fact))
+    evidence = RoleEvidence(code=code, records=tuple(records), ended=closing)  # type: ignore[arg-type]
+    return json.loads(evidence.model_dump_json())
+
+
+def _state(records: dict[str, Any], transcripts: dict[str, str]) -> GapCouncilState:
+    return {
+        "findings_text": "- [F1] [web] Kiln heat",
+        "evidence_by_role": records,
+        "findings_by_role": transcripts,
+    }
+
+
+def _evidence(state: GapCouncilState, roles: set[str]) -> str:
+    return asyncio.run(council_evidence(roles, state, {}, _ZeroScorer(), flags=True))  # type: ignore[arg-type]
+
+
+class TestSavedRecords:
+    def test_records_and_transcripts_of_different_members_are_both_shown(self) -> None:
+        state = _state(
+            {"r1": _saved("G1", "Alpha limits Beta.")},
+            {"r1": "OLD TEXT OF ONE", "r2": _transcript(_tool_chunk(1))},
+        )
+        out = _evidence(state, {"r1", "r2"})
+        assert out.count("Alpha limits Beta.") == 1
+        assert "result 1" in out and "## Exploration by r2" in out
+        assert "OLD TEXT OF ONE" not in out
+
+    def test_an_entry_without_records_is_used_instead_of_its_transcript(self) -> None:
+        state = _state({"r1": _saved("G1")}, {"r1": _transcript(_tool_chunk(1))})
+        out = _evidence(state, {"r1"})
+        assert "council member G1" in out
+        assert "result 1" not in out
+
+    def test_without_an_entry_the_transcript_is_used(self) -> None:
+        state = _state({}, {"r1": _transcript(_tool_chunk(1))})
+        assert "result 1" in _evidence(state, {"r1"})
+        assert "result 1" in asyncio.run(member_context("r1", state, [], _ZeroScorer()))  # type: ignore[arg-type]
+
+    def test_the_text_parser_never_sees_saved_records(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def refuse(_text: str) -> Any:
+            raise AssertionError("parsed")
+
+        monkeypatch.setattr("whitespace.orchestration._trail_rendering._parse_trail", refuse)
+        fact = "Line one.\n\n### search_graph({'q': 1})\n\n## Findings"
+        state = _state({"r1": _saved("G1", fact)}, {"r1": "text"})
+        shown = [
+            _evidence(state, {"r1"}),
+            asyncio.run(member_context("r1", state, [], _ZeroScorer())),  # type: ignore[arg-type]
+        ]
+        for text in shown:
+            assert "[G1.1]" in text
+            assert "\n### search_graph" not in text and "\n## Findings" not in text
+
+    @pytest.mark.parametrize("damage", [[], "text", {"code": "G1", "actions": 3}, {}])
+    def test_a_malformed_entry_is_refused(self, damage: Any) -> None:
+        with pytest.raises(CheckpointIntegrityError):
+            _evidence(_state({"r1": damage}, {"r1": "text"}), {"r1"})
+
+    def test_keys_are_the_same_after_a_save(self) -> None:
+        state = _state({"r1": _saved("G1", "One.", "Two.")}, {})
+        again = load_mid_state(json.loads(json.dumps(dump_mid_state(state))))
+        assert _evidence(again, {"r1"}) == _evidence(state, {"r1"})
+        assert record_keys(again) == {"G1.1", "G1.2"}
