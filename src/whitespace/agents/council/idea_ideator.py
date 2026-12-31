@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Any
 
+from whitespace.agents._council_exploration import ExplorationSession
+from whitespace.agents._ideation_evidence import PreparedIdeation
 from whitespace.agents.council._answer_prompts import IDEA_REFINE_FORMAT, IDEA_REFINE_PROMPT
 from whitespace.agents.council._answer_refinement import Refined, request_refinement
 from whitespace.agents.council._helpers import format_needs, format_profile
+from whitespace.agents.council._idea_exploration import checked_draft, explore_needs, own_view
 from whitespace.agents.council._idea_prompts import (
     IDEA_REVISIONS_FORMAT,
     IDEAS_FORMAT,
@@ -54,12 +58,26 @@ class IdeaIdeator:
         selected_needs: list[UnmetNeed],
         graph_context: str,
         profile: ProfessionalProfile,
+        *,
+        session: ExplorationSession | None = None,
+        prepared: PreparedIdeation | None = None,
     ) -> IdeaExploration:
+        """Draft ideas from the graph context.
+
+        With a ``session`` and the ``prepared`` evidence the ideator first explores the graph
+        itself. It then drafts from both, and the records it saw are returned.
+        """
         logger.info(
             "IdeaIdeator[%s]: ideating on %d needs",
             self._role_name,
             len(selected_needs),
         )
+        seen = None
+        if session is not None and prepared is not None:
+            seen = await explore_needs(
+                self._router, self._role_name, session, selected_needs, graph_context, profile
+            )
+            graph_context = own_view(prepared, seen)
         user_msg = (
             f"## SELECTED NEEDS\n\n{format_needs(selected_needs)}\n\n"
             f"## GRAPH CONTEXT\n\n{graph_context}\n\n"
@@ -84,6 +102,9 @@ class IdeaIdeator:
             )
             for item in parsed.get("ideas", [])
         ]
+        records: dict[str, Any] = {}
+        if prepared is not None:
+            ideas, records = checked_draft(ideas, graph_context, prepared, seen)
         logger.info(
             "IdeaIdeator[%s]: generated %d ideas via %s",
             self._role_name,
@@ -95,6 +116,7 @@ class IdeaIdeator:
             proposed_questions=parse_proposed_questions(
                 parsed.get("questions_for_user"), self._role_name
             ),
+            records=records,
         )
 
     async def novelty_filter(

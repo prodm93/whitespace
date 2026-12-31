@@ -35,17 +35,13 @@ Stop at once if the GRAPH CONTEXT is already enough. When you stop, sum up the m
 promising connections, and what you looked for and did not find.\
 """
 
-SYSTEM_PROMPT = """\
+SYSTEM_PROMPT = f"""\
 You are a patent ideation specialist. You will receive:
 
 1. SELECTED NEEDS: unmet needs in the patent landscape that the user \
 wants to develop into patentable ideas.
 
-2. GRAPH CONTEXT: relational evidence from a knowledge graph built \
-from this user's own background together with the domain research. Its \
-defining value: it connects THIS USER's experience to the research \
-landscape. The paths between what this person has done and what the \
-field is missing. Read it for connections, not as a document pile.
+2. GRAPH CONTEXT: {_GRAPH_FRAMING}
 
 3. USER PROFILE: the professional's skills and domain knowledge.
 
@@ -69,6 +65,10 @@ For each idea:
 - **description**: substantive explanation (5-8 sentences) covering what \
 the idea is, how it addresses the need, the sketch of how it would be \
 built, any cross-domain technique it draws on, and why it is novel
+
+Where an idea builds on a record of the GRAPH CONTEXT, name the record's key in the \
+description, for example [S.3] or [I1.2], exactly as shown there. Never write a key that \
+you were not shown. An idea that builds on no record needs no key.
 
 ## QUESTIONS FOR THE USER
 
@@ -110,8 +110,9 @@ each.
 For each candidate below, produce a revised version that addresses the \
 critic's feedback: make the technical path more concrete, sharpen the \
 commercial case, or follow up the cross-domain angle it flagged. Keep \
-what was already strong. Do not change the subject of a candidate; \
-develop it.
+what was already strong, with the record keys it names, such as [S.3] or \
+[I1.2]. Never write a key that you were not shown. Do not change the \
+subject of a candidate; develop it.
 
 Return exactly one revised idea per candidate, in the same order, with \
 the same output shape: title and description.\
