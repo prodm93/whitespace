@@ -31,6 +31,7 @@ from whitespace.store.base import SessionStore
 from whitespace.tools.dedup import SemanticDeduplicator
 
 if TYPE_CHECKING:
+    from whitespace.agents._ideation_retrieval import IdeationRetrieval
     from whitespace.orchestration._question_runs import QuestionRuns
     from whitespace.orchestration._shared_clients import SharedClients
 
@@ -58,6 +59,7 @@ class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin, PipelineStagesMix
         dedup: SemanticDeduplicator,
         session_store: SessionStore | None = None,
         question_runs: QuestionRuns | None = None,
+        ideation_retrieval: IdeationRetrieval | None = None,
         owns_shared: bool = True,
     ) -> None:
         self._config = config
@@ -73,6 +75,7 @@ class Pipeline(PipelineLifecycleMixin, PipelineQuestionsMixin, PipelineStagesMix
         self._dedup = dedup
         self._store = session_store
         self._question_runs = question_runs
+        self._ideation_retrieval = ideation_retrieval
         self._owns_shared = owns_shared
 
     @classmethod

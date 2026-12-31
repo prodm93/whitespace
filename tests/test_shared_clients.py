@@ -125,6 +125,7 @@ def test_run_pipelines_hold_their_own_namespace_and_share_only_the_kept_clients(
     for pipeline, owner in ((pipeline_a, "user_a"), (pipeline_b, "user_b")):
         assert pipeline._context_agent._config.graphiti_namespace == owner
         assert pipeline._ingest._graph_agent._config.graphiti_namespace == owner
+        assert pipeline._ideation_retrieval._search._owner == owner
     assert pipeline_a._neo4j is shared.neo4j
     assert pipeline_b._neo4j is shared.neo4j
     assert pipeline_a._router is not pipeline_b._router

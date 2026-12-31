@@ -5,13 +5,16 @@ from __future__ import annotations
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+from _ideation_retrieval_fakes import ScriptedGraph
 from _question_runs_helpers import NEED
 
 from whitespace.orchestration.pipeline import Pipeline
 from whitespace.schemas.gap import UnmetNeed
 
 
-def _pipeline(question_runs: Any = None, store: Any = None) -> Pipeline:
+def _pipeline(
+    question_runs: Any = None, store: Any = None, graph: ScriptedGraph | None = None
+) -> Pipeline:
     gap_council = MagicMock()
     gap_council.run = AsyncMock(return_value=([UnmetNeed.model_validate(NEED)], []))
     ideation_council = MagicMock()
@@ -32,6 +35,7 @@ def _pipeline(question_runs: Any = None, store: Any = None) -> Pipeline:
         dedup=MagicMock(),
         session_store=store,
         question_runs=question_runs,
+        ideation_retrieval=(graph or ScriptedGraph()).retrieval(),
     )
 
 

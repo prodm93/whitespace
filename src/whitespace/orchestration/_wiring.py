@@ -83,6 +83,7 @@ def build_run_pipeline(
     if config.mode == "saas":
         require_tenant_id(config.graphiti_namespace)
     from whitespace.agents._council_explorer import build_explorer
+    from whitespace.agents._ideation_retrieval import IdeationRetrieval
     from whitespace.agents.council.gap_critic import GapCritic
     from whitespace.agents.council.gap_identifier import GapIdentifier
     from whitespace.agents.council.gap_synthesiser import GapSynthesiser
@@ -201,5 +202,6 @@ def build_run_pipeline(
         dedup=dedup,
         session_store=session_store,
         question_runs=question_runs,
+        ideation_retrieval=IdeationRetrieval(graph_tools, config.graphiti_namespace),
         owns_shared=owns_shared,
     )
