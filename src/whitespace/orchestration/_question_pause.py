@@ -118,8 +118,9 @@ class QuestionPauseShell:
             try:
                 yield build_graph(halves, saver, sent or [])
             finally:
-                # A write that was cut off would keep the file locked after the close.
-                await saver.conn.rollback()
+                # A checkpoint write may still be committing after a failed resume.
+                async with saver.lock:
+                    await saver.conn.rollback()
 
     async def run(
         self, thread_id: str, halves: CouncilHalves, initial: dict[str, Any]

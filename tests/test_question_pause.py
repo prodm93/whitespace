@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any, Literal
 
@@ -134,3 +135,33 @@ async def test_two_failed_second_halves_then_a_success(tmp_path: Path) -> None:
     assert outcome.result == {"needs": ["job-1"], "answers": _ANSWERS}
     assert len(halves.second_answers) == 3
     assert halves.first_calls == 1
+
+
+async def test_closing_a_graph_waits_for_a_checkpoint_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell = _shell(tmp_path)
+    halves = FakeHalves()
+    await shell.run("job-1", halves, {"run_id": "job-1"})
+    saving = asyncio.Event()
+    finish = asyncio.Event()
+    async with asyncio.timeout(5):
+        async with shell._graph(halves) as graph:
+            saver = graph.checkpointer
+            saved = await saver.aget_tuple({"configurable": {"thread_id": "job-1"}})
+            commit = saver.conn.commit
+
+            async def delayed_commit() -> None:
+                saving.set()
+                await finish.wait()
+                await commit()
+
+            monkeypatch.setattr(saver.conn, "commit", delayed_commit)
+            write = asyncio.create_task(saver.aput_writes(saved.config, [("mid", 42)], "late"))
+            await saving.wait()
+            finish.set()
+        await write
+
+    async with shell._graph(halves) as reopened:
+        restored = await reopened.checkpointer.aget_tuple(saved.config)
+    assert ("late", "mid", 42) in restored.pending_writes
