@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from typing import Any, Literal, Protocol
 
-from whitespace.orchestration._gap_council_state import dump_mid_state, load_mid_state
+from whitespace.orchestration._gap_council_state import (
+    GapCouncilState,
+    dump_mid_state,
+    load_mid_state,
+)
 from whitespace.orchestration._ideation_council_state import (
+    IdeationCouncilState,
     dump_ideation_state,
     load_ideation_state,
 )
+from whitespace.orchestration._state_codec import check_state
 from whitespace.orchestration.gap_council_graph import GapCouncilGraph
 from whitespace.orchestration.ideation_council_graph import IdeationCouncilGraph
 from whitespace.schemas.question import UserAnswer
@@ -22,6 +28,28 @@ class CouncilHalves(Protocol):
     async def second(
         self, state: dict[str, Any], answers: list[dict[str, Any]]
     ) -> dict[str, Any]: ...
+
+
+_GAP_NEEDS = (
+    "candidates",
+    "domain",
+    "findings_text",
+    "keep_findings",
+    "profile",
+    "queries",
+    "revision_round",
+    "run_id",
+    "run_memory",
+)
+_IDEATION_NEEDS = (
+    "candidates",
+    "gap_run_id",
+    "graph_context",
+    "profile",
+    "revision_round",
+    "run_id",
+    "selected_needs",
+)
 
 
 def _answers(answers: list[dict[str, Any]]) -> list[UserAnswer]:
@@ -38,9 +66,9 @@ class GapHalves:
         return dump_mid_state(await self._council.run_first_half(load_mid_state(state)))
 
     async def second(self, state: dict[str, Any], answers: list[dict[str, Any]]) -> dict[str, Any]:
-        needs, discards = await self._council.run_second_half(
-            load_mid_state(state), _answers(answers)
-        )
+        loaded = load_mid_state(state)
+        check_state(loaded, GapCouncilState, _GAP_NEEDS)
+        needs, discards = await self._council.run_second_half(loaded, _answers(answers))
         return {
             "needs": [n.model_dump(mode="json") for n in needs],
             "discards": discards,
@@ -61,9 +89,9 @@ class IdeationHalves:
         return dump_ideation_state(await self._council.run_first_half(load_ideation_state(state)))
 
     async def second(self, state: dict[str, Any], answers: list[dict[str, Any]]) -> dict[str, Any]:
-        proposals, discards = await self._council.run_second_half(
-            load_ideation_state(state), _answers(answers)
-        )
+        loaded = load_ideation_state(state)
+        check_state(loaded, IdeationCouncilState, _IDEATION_NEEDS)
+        proposals, discards = await self._council.run_second_half(loaded, _answers(answers))
         return {
             "proposals": [p.model_dump(mode="json") for p in proposals],
             "discards": discards,
