@@ -19,7 +19,9 @@ from _ideation_council_helpers import (
     saved,
 )
 from _ideation_evidence_helpers import need
+from _question_proposal_helpers import proposal
 from _small_graph import SmallGraph, cooling_graph
+from test_ideation_halves import _asking_gate
 
 from whitespace.agents._council_playbook import council_guidance
 from whitespace.agents.council._idea_exploration import source_hints
@@ -27,6 +29,7 @@ from whitespace.agents.council._idea_prompts import _GRAPH_FRAMING, EXPLORE_PROM
 from whitespace.orchestration._council_common import AllCouncilMembersFailedError
 from whitespace.orchestration._council_sessions import local_exploration
 from whitespace.retrieval_errors import RetrievalOwnershipError
+from whitespace.schemas.question import UserAnswer
 
 
 def _handle(kind: str, text: str) -> str:
@@ -177,6 +180,10 @@ async def test_a_new_lead_stays_with_its_finder_and_is_given_to_no_need() -> Non
         [f"I{n}.1"] for n in (1, 2, 3)
     ]
     assert [c.keys for c in state["initial_evidence"].coverage] == [("S.1", "S.2", "S.3")]
+    await run.finish(state)
+    needs, _, members = models.asked("IdeaCriticReport").partition("### Graph records of")
+    assert "Ceramic Cracking opens" not in needs
+    assert [f"[I{n}.1]" in members for n in (1, 2, 3)] == [True] * 3
 
 
 async def test_the_graph_is_grouped_once_and_nothing_is_read_after_the_drafts() -> None:
@@ -369,3 +376,22 @@ async def test_a_stage_with_little_time_left_drafts_from_the_first_evidence() ->
     assert {e["ended"] for e in state["evidence_by_role"].values()} == {"deadline"}
     assert "[S.1]" in run.models.asked("CandidateIdeas")
     assert len(state["candidates"]) == 3
+
+
+async def test_the_questions_wait_with_the_records_of_their_ideators() -> None:
+    models = IdeationModels(draft=cite_own, questions=[proposal(purpose="clarify", title="")])
+    run = ideation(models)
+    run.council._question_gate = _asking_gate()
+    initial = await run.initial()
+    run.graph.fact("late", "crack", "tim", "Ceramic Cracking opens Thermal Interface.")
+
+    state = saved(await run.council.run_first_half({**initial, "questions_enabled": True}))
+    reads = len(run.graph.reads)
+    models.refined = [idea("Refined", "I1.1")]
+    (question,) = state["pending_questions"]
+    answer = UserAnswer(question_id=question.question_id, status="answered", answer="Yes")
+    await run.council.run_second_half(state, [answer])
+
+    assert "[I1.1]" in models.asked("RefinedCandidateIdeas", ROLES[0])
+    assert "Refined moves heat. It builds on [I1.1]." in models.asked("IdeaCriticReport")
+    assert len(run.graph.reads) == reads

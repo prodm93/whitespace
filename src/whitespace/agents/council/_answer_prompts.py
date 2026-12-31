@@ -44,7 +44,8 @@ Revise your own ideas in the light of the answers. Where an answer makes an idea
 buildable or sharper, develop the idea and name the answer by its key in the \
 description. Where an answer rules an idea out, say plainly in its description what \
 no longer holds. Where an answer changes nothing, return the idea unchanged. Stay \
-bold; do not weaken an idea for market or cost reasons.
+bold; do not weaken an idea for market or cost reasons. Keep the record keys that still \
+hold, such as [S.3] or [I1.2], and never write a key that you were not shown.
 
 Return exactly one idea per candidate, in the same order, with the same output shape.
 

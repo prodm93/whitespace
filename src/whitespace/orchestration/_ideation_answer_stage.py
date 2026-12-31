@@ -15,6 +15,7 @@ from whitespace.agents.council.prior_art_agent import PriorArtAgent
 from whitespace.orchestration._council_common import collect_batches
 from whitespace.orchestration._ideation_council_state import IdeationCouncilState
 from whitespace.orchestration._ideation_generation_phase import novelty_discard
+from whitespace.orchestration._ideation_views import own_context, with_shown_keys
 from whitespace.orchestration._prior_output_gate import gate_against_prior
 from whitespace.schemas.idea import CandidateIdea
 from whitespace.tools.dedup import SemanticDeduplicator
@@ -40,11 +41,12 @@ async def run_ideation_refine_node(
     for candidate in pool:
         by_role.setdefault(candidate.source_role, []).append(candidate)
     answers_text = answers_section(state)
+    contexts = {role: own_context(state, role) for role in targets}
     tasks = [
         ideators[role].refine(
             by_role.get(role, []),
             answers_text,
-            state["graph_context"],
+            contexts[role],
             state["profile"],
             allow_queries=False,
             valid_keys=valid,
@@ -83,7 +85,7 @@ async def run_ideation_refine_node(
     ]
     new_pool += [survivors[a.candidate_id] for a in kept_added if a.candidate_id in survivors]
     return {
-        "candidates": new_pool,
+        "candidates": with_shown_keys(new_pool, state, contexts),
         "gate_flags": {**state.get("gate_flags", {}), **flags},
         "discards": state.get("discards", []) + gate_kills + [novelty_discard(d) for d in dropped],
     }
