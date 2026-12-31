@@ -13,6 +13,9 @@ from _council_read_fakes import FakeSession, edge_row
 from _real_graphiti_helpers import RecordingNeo4j, graphiti_over
 from neo4j.time import DateTime
 
+from whitespace.agents._graph_actions import GraphActions
+from whitespace.config import Config
+from whitespace.models.dispatch_guard import DispatchGuard
 from whitespace.tools.graph_tools import GraphTools
 
 _DAY = datetime(2026, 1, 1, tzinfo=UTC)
@@ -77,6 +80,10 @@ class SmallGraph:
 
     def session(self, **_kw: Any) -> _Session:
         return _Session(self)
+
+    def actions(self, code: str = "G1", guard: DispatchGuard | None = None) -> GraphActions:
+        config = Config(_env_file=None, graphiti_namespace="u1")  # type: ignore[call-arg]
+        return GraphActions(config, self.tools(), code=code, guard=guard)
 
     async def before_read(self, read: str) -> None:
         self.reads.append(read)

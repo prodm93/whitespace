@@ -82,7 +82,7 @@ def build_run_pipeline(
     """
     if config.mode == "saas":
         require_tenant_id(config.graphiti_namespace)
-    from whitespace.agents._graph_actions import GraphActions
+    from whitespace.agents._gap_actions import GraphActions
     from whitespace.agents.council.gap_critic import GapCritic
     from whitespace.agents.council.gap_identifier import GapIdentifier
     from whitespace.agents.council.gap_synthesiser import GapSynthesiser
@@ -143,9 +143,9 @@ def build_run_pipeline(
         WebSearch(exa_api_key=config.exa_api_key),
     )
     prior_art = PriorArtAgent(config, executor)
-    graph_actions = GraphActions(config, graph_tools)
     gap_identifiers = [
-        GapIdentifier(config, router, f"gap_identifier_{i}", graph_actions) for i in range(1, 4)
+        GapIdentifier(config, router, f"gap_identifier_{i}", GraphActions(config, graph_tools))
+        for i in range(1, 4)
     ]
     idea_ideators = [IdeaIdeator(config, router, f"idea_ideator_{i}") for i in range(1, 4)]
     dedup = SemanticDeduplicator(graphiti)

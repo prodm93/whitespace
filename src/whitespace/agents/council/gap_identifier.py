@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 
-from whitespace.agents._graph_actions import GraphActions
+from whitespace.agents._gap_actions import GraphActions
 from whitespace.agents._tool_loop import run_tool_loop
 from whitespace.agents.council._answer_prompts import GAP_REFINE_FORMAT, GAP_REFINE_PROMPT
 from whitespace.agents.council._answer_refinement import Refined, request_refinement
