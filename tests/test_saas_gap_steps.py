@@ -55,6 +55,8 @@ _ORDER = [
     "gap_build_0",
     "gap_build_1",
     "gap_build_2",
+    "gap_cleanup",
+    "gap_communities",
     "gap_identify",
     "gap_finish",
     "convert_reservation",
@@ -138,7 +140,11 @@ def test_a_run_longer_than_one_invocation_hands_over_and_gives_the_same_result(
     for name, left in moving.started_with.items():
         if not name.startswith("gap_") or (moving._journal.get(name) or {}).get("handover"):
             continue
-        floor = SLICE_FLOOR_SECONDS if name.startswith(("gap_embed", "gap_dedup")) else UNIT_SECONDS
+        floor = (
+            SLICE_FLOOR_SECONDS
+            if name.startswith(("gap_embed", "gap_dedup", "gap_communities"))
+            else UNIT_SECONDS
+        )
         assert left - RESERVE_SECONDS >= floor, name
 
 
@@ -162,6 +168,7 @@ def test_a_cut_bulk_group_is_followed_by_one_step_for_each_item(
         if name.startswith("gap_build_") and not context._journal[name].get("handover"):
             assert context.started_with[name] - RESERVE_SECONDS >= UNIT_SECONDS
     assert sum(1 for name, _ in context.waits if "gap_build_" in name) >= 4
+    assert context.step_calls.index("gap_cleanup") > context.step_calls.index(singles[-1])
 
 
 def test_more_than_8000_items_fail_the_job(pipeline: FakePipeline) -> None:

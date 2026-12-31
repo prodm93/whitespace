@@ -164,30 +164,6 @@ async def _gap_build_action(
     return await get_pipeline().gap_stages.build(state, start, stop, seconds=deadline.work())
 
 
-async def _gap_identify_action(
-    job_id: str, vector_names: list[str], embed_misses: bool, deadline: Deadline
-) -> dict[str, Any]:
-    if await _stage_state.stage_exists(job_id, "identified"):
-        existing = await _stage_state.load_stage(job_id, "identified")
-        return {"vector_name": existing.get("_identify_vector_name")}
-    state = await _stage_state.load_stage(job_id, "ontology")
-    cache = await _stage_state.load_cache(job_id, vector_names)
-    identified = await get_pipeline().gap_stages.identify(state, cache, embed_misses=embed_misses)
-    added = cache.added()
-    vector_name = (
-        await _stage_state.save_named_vectors(job_id, "identify", added) if added else None
-    )
-    to_save = (
-        {**identified, "_identify_vector_name": vector_name}
-        if vector_name is not None
-        else identified
-    )
-    if not await save_stage(job_id, "identified", to_save):
-        existing = await _stage_state.load_stage(job_id, "identified")
-        return {"vector_name": existing.get("_identify_vector_name")}
-    return {"vector_name": vector_name}
-
-
 async def _gap_finish_action(
     job_id: str, vector_names: list[str], deadline: Deadline
 ) -> dict[str, Any]:

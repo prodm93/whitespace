@@ -153,9 +153,9 @@ def test_cut_gap_identify_recovers_identify_vectors_for_finish(
 def test_gap_identify_412_race_returns_winning_vector_name(
     monkeypatch: pytest.MonkeyPatch, request: Any
 ) -> None:
-    import _gap_actions
     import _runtime
     from _budget import Deadline
+    from _gap_identify_actions import _gap_identify_action
     from _stage_state import save_stage
 
     pipeline = FakePipeline()
@@ -164,7 +164,7 @@ def test_gap_identify_412_race_returns_winning_vector_name(
     _runtime.run(_runtime.open_run("u1"))
     _runtime.run(save_stage("job-race", "ontology", {"domain": "energy"}))
 
-    async def _raced_identify(state: dict[str, Any], cache: Any, *, embed_misses: bool) -> Any:
+    async def _raced_identify(state: dict[str, Any], cache: Any, **_kw: Any) -> Any:
         await save_stage(
             "job-race",
             "identified",
@@ -174,6 +174,6 @@ def test_gap_identify_412_race_returns_winning_vector_name(
         return dict(state)
 
     pipeline.gap_stages.identify = _raced_identify  # type: ignore[method-assign]
-    out = _runtime.run(_gap_actions._gap_identify_action("job-race", [], True, Deadline(600)))
+    out = _runtime.run(_gap_identify_action("job-race", [], True, Deadline(600)))
 
     assert out == {"vector_name": "vectors-identify-winner.json"}

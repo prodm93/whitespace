@@ -5,16 +5,21 @@ from __future__ import annotations
 from typing import Any
 
 from _budget import run_slices, run_stage, run_sync_unit, run_unit
+from _community_step import CAP_SECONDS, FLOOR_SECONDS
 from _gap_actions import (
     _gap_build_action,
     _gap_dedup_action,
     _gap_embed_action,
     _gap_finish_action,
-    _gap_identify_action,
     _gap_ontology_action,
     _gap_prepare_action,
     _gap_search_action,
     too_many_items,
+)
+from _gap_identify_actions import (
+    _gap_cleanup_action,
+    _gap_communities_action,
+    _gap_identify_action,
 )
 from _reservation_ops import _convert_reservation, _release_reservation
 from _reservation_state import ReservationMode
@@ -86,6 +91,15 @@ def _run_gap_steps(
             total_processed += int(single.get("processed", 0))
     if items > 0 and total_processed == 0:
         raise GraphBuildError(nothing_added(items))
+    cleanup = run_stage(context, "gap_cleanup", lambda d: _gap_cleanup_action(job_id, d))
+    if not cleanup["saved"]:
+        run_unit(
+            context,
+            "gap_communities",
+            lambda d: _gap_communities_action(job_id, d),
+            floor=FLOOR_SECONDS,
+            cap=CAP_SECONDS,
+        )
     identified = run_stage(
         context, "gap_identify", lambda d, n=list(names): _gap_identify_action(job_id, n, embed, d)
     )

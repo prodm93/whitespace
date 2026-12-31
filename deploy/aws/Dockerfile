@@ -24,6 +24,8 @@ COPY deploy/aws/lambda/pipeline_orchestrator/handler.py \
      deploy/aws/lambda/pipeline_orchestrator/_actions.py \
      deploy/aws/lambda/pipeline_orchestrator/_artifacts.py \
      deploy/aws/lambda/pipeline_orchestrator/_job_state.py \
+     deploy/aws/lambda/pipeline_orchestrator/_community_step.py \
+     deploy/aws/lambda/pipeline_orchestrator/_gap_identify_actions.py \
      deploy/aws/lambda/pipeline_orchestrator/_reservation_state.py \
      deploy/aws/lambda/pipeline_orchestrator/_gap_step.py \
      deploy/aws/lambda/pipeline_orchestrator/_ideation_step.py \

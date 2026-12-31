@@ -40,6 +40,8 @@ class FakeGapStages:
     embed_starts: list[int] = field(default_factory=list)
     embed_fails: set[str] = field(default_factory=set)
     misses: list[tuple[str, bool]] = field(default_factory=list)
+    cleaned: list[bool] = field(default_factory=list)
+    explorer: Any = None
 
     def _tick(self, seconds: float | None = None) -> None:
         if self.clock is not None:
@@ -99,8 +101,21 @@ class FakeGapStages:
         pending = self.pending.get(start, []) if stop - start > 1 else []
         return {"processed": stop - start - len(pending), "failed": [], "pending": pending}
 
-    async def identify(self, state: dict[str, Any], cache: Any, *, embed_misses: bool) -> Any:
+    async def clean(self, state: dict[str, Any]) -> None:
+        self.calls.append(("clean", self.items))
+        self._tick()
+
+    async def identify(
+        self,
+        state: dict[str, Any],
+        cache: Any,
+        *,
+        embed_misses: bool,
+        cleaned: bool,
+        exploration: Any,
+    ) -> Any:
         self.calls.append(("identify", len(cache)))
+        self.cleaned.append(cleaned)
         self.misses.append(("identify", embed_misses))
         self._tick()
         return dict(state)

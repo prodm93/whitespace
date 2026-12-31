@@ -23,7 +23,7 @@ from whitespace.tools._vector_cache import VectorCache
 
 logger = logging.getLogger(__name__)
 
-STAGES = ("prepared", "searched", "deduped", "ontology", "identified", "ideated")
+STAGES = ("prepared", "searched", "deduped", "ontology", "cleaned", "identified", "ideated")
 _NOT_FOUND_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
 _ACCESS_DENIED_CODES = frozenset({"AccessDenied", "403"})
 

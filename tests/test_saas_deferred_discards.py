@@ -51,6 +51,7 @@ def test_abandoned_identify_attempt_leaves_no_permanent_discard(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: Any
 ) -> None:
     import _gap_actions
+    import _gap_identify_actions
     import _runtime
     from _budget import Deadline
 
@@ -83,17 +84,17 @@ def test_abandoned_identify_attempt_leaves_no_permanent_discard(
     _runtime.run(_runtime.open_run("u1"))
     _seed_ontology(stages, "job-id")
 
-    real_save = _gap_actions.save_stage
+    real_save = _gap_identify_actions.save_stage
 
     async def fail_once(*_a: Any, **_kw: Any) -> bool:
         raise RuntimeError("crash before stage commit")
 
-    monkeypatch.setattr(_gap_actions, "save_stage", fail_once)
+    monkeypatch.setattr(_gap_identify_actions, "save_stage", fail_once)
     with pytest.raises(RuntimeError, match="crash before stage commit"):
-        _runtime.run(_gap_actions._gap_identify_action("job-id", [], True, Deadline(600)))
+        _runtime.run(_gap_identify_actions._gap_identify_action("job-id", [], True, Deadline(600)))
 
-    monkeypatch.setattr(_gap_actions, "save_stage", real_save)
-    _runtime.run(_gap_actions._gap_identify_action("job-id", [], True, Deadline(600)))
+    monkeypatch.setattr(_gap_identify_actions, "save_stage", real_save)
+    _runtime.run(_gap_identify_actions._gap_identify_action("job-id", [], True, Deadline(600)))
     _runtime.run(_gap_actions._gap_finish_action("job-id", [], Deadline(600)))
 
     titles = [d["title"] for d in _runtime.run(store.list_discards("gap"))]
@@ -104,6 +105,7 @@ def test_winning_identify_discards_are_persisted_at_finish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: Any
 ) -> None:
     import _gap_actions
+    import _gap_identify_actions
     import _runtime
     from _budget import Deadline
 
@@ -119,7 +121,7 @@ def test_winning_identify_discards_are_persisted_at_finish(
     _runtime.run(_runtime.open_run("u1"))
     _seed_ontology(stages, "job-win")
 
-    _runtime.run(_gap_actions._gap_identify_action("job-win", [], True, Deadline(600)))
+    _runtime.run(_gap_identify_actions._gap_identify_action("job-win", [], True, Deadline(600)))
     assert _runtime.run(store.list_discards("gap")) == []
 
     _runtime.run(_gap_actions._gap_finish_action("job-win", [], Deadline(600)))
@@ -130,6 +132,7 @@ def test_identify_conditional_write_race_keeps_only_winner_discards(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: Any
 ) -> None:
     import _gap_actions
+    import _gap_identify_actions
     import _runtime
     from _budget import Deadline
 
@@ -164,7 +167,7 @@ def test_identify_conditional_write_race_keeps_only_winner_discards(
             {"title": "WinnerGap", "description": "winner desc", "reason": "dup", "domain": "solar"}
         ],
     }
-    real_save = _gap_actions.save_stage
+    real_save = _gap_identify_actions.save_stage
 
     async def inject_winner_before_save(
         job_id: str, stage: str, state: dict[str, Any], **kw: Any
@@ -172,8 +175,8 @@ def test_identify_conditional_write_race_keeps_only_winner_discards(
         await real_save(job_id, stage, winner_state, **kw)
         return await real_save(job_id, stage, state, **kw)
 
-    monkeypatch.setattr(_gap_actions, "save_stage", inject_winner_before_save)
-    _runtime.run(_gap_actions._gap_identify_action("job-race", [], True, Deadline(600)))
+    monkeypatch.setattr(_gap_identify_actions, "save_stage", inject_winner_before_save)
+    _runtime.run(_gap_identify_actions._gap_identify_action("job-race", [], True, Deadline(600)))
     _runtime.run(_gap_actions._gap_finish_action("job-race", [], Deadline(600)))
 
     assert [d["title"] for d in _runtime.run(store.list_discards("gap"))] == ["WinnerGap"]
