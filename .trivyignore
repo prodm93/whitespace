@@ -62,6 +62,13 @@ CVE-2026-154739 exp:2027-02-07
 # https://security-tracker.debian.org/tracker/CVE-2026-154740
 CVE-2026-154740 exp:2027-02-07
 
+# libsqlite3-0 3.46.1-7+deb13u2: SQLite FTS5 heap buffer overflow.
+# The session store defines no FTS5 tables and the document readers do
+# not open uploaded SQLite databases. Debian 13 has no fixed package.
+# Recheck when Debian backports the SQLite 3.55.0 fix.
+# https://security-tracker.debian.org/tracker/CVE-2026-159452
+CVE-2026-159452 exp:2027-02-07
+
 # dpkg 1.22.22: directory traversal in dpkg-source when unpacking 3.0 (quilt)
 # source packages with attacker-controlled symlinks in .pc/. Our container
 # does not install dpkg-source or unpack Debian source packages. Fixed in
