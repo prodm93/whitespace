@@ -1,7 +1,7 @@
 import os
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import PositiveInt, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,6 +45,9 @@ class Config(BaseSettings):
     # Graph build: 0 adds one item at a time; above 0, groups of that size in one bulk add.
     graph_build_bulk_size: int = 0
     graph_item_seconds: float = 600.0
+    # Explanations of entity groups in one council run, in total and for one member. Provisional.
+    community_description_limit: PositiveInt = 12
+    community_description_limit_per_role: PositiveInt = 4
 
     # SaaS-only: Clerk auth
     clerk_issuer: str = ""
@@ -72,6 +75,16 @@ class Config(BaseSettings):
     langsmith_tracing: bool = False
     langsmith_endpoint: str = "https://api.smith.langchain.com"
     langsmith_consent_tier: Literal["full", "anonymised", "metadata_only"] = "full"
+
+    @model_validator(mode="after")
+    def _description_share_fits(self) -> "Config":
+        if self.community_description_limit_per_role > self.community_description_limit:
+            raise ValueError(
+                "community_description_limit_per_role "
+                f"({self.community_description_limit_per_role}) must not be above "
+                f"community_description_limit ({self.community_description_limit})"
+            )
+        return self
 
     @model_validator(mode="after")
     def _derive_aura_uri(self) -> "Config":
