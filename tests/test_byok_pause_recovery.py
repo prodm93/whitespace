@@ -64,12 +64,18 @@ async def test_failed_proposal_restoration_preserves_pause_and_allows_retry(
 
     runs_a = QuestionRuns(store, shell, FakeGapHalves([]), _TwoCallIdeationHalves(False, "A"))  # type: ignore[arg-type]
     await runs_a.start(
-        "ideation", "job-1-ideation-1", {"run_id": "job-1-ideation-1"}, saved_job_id="job-1"
+        "ideation",
+        "job-1-ideation-1",
+        {"run_id": "job-1-ideation-1", "gap_run_id": "gap-1"},
+        saved_job_id="job-1",
     )
 
     runs_b = QuestionRuns(store, shell, FakeGapHalves([]), _TwoCallIdeationHalves(True, "B"))  # type: ignore[arg-type]
     await runs_b.start(
-        "ideation", "job-1-ideation-2", {"run_id": "job-1-ideation-2"}, saved_job_id="job-1"
+        "ideation",
+        "job-1-ideation-2",
+        {"run_id": "job-1-ideation-2", "gap_run_id": "gap-1"},
+        saved_job_id="job-1",
     )
 
     store.fail_next_list = True

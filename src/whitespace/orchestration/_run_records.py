@@ -4,12 +4,35 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
+from pydantic import BaseModel, ValidationError
+
+from whitespace.retrieval_errors import CheckpointIntegrityError
 from whitespace.schemas.gap import UnmetNeed
 from whitespace.schemas.idea import IdeationProposal
 from whitespace.schemas.profile import ProfessionalProfile
 from whitespace.store.base import GapRun, IdeaRun, SessionStore
+
+
+class GapResult(BaseModel):
+    run_id: str
+    domain: str
+    needs: list[UnmetNeed]
+    discards: list[dict[str, str]]
+    profile: ProfessionalProfile | None = None
+    keep_findings: bool = False
+
+
+class IdeaResult(BaseModel):
+    run_id: str
+    gap_run_id: str
+    selected_need_titles: list[str]
+    proposals: list[IdeationProposal]
+    discards: list[dict[str, str]]
+
+
+CouncilResult = GapResult | IdeaResult
 
 
 async def save_gap_result(
@@ -114,3 +137,12 @@ async def apply_idea_completion(store: SessionStore, outcome: dict[str, Any]) ->
     )
     if not proposals:
         await store.mark_empty_run(outcome["run_id"], "idea")
+
+
+def read_result(stage: Literal["gap", "ideation"], result: dict[str, Any]) -> CouncilResult:
+    """The result of a finished council run from its saved form."""
+    model: type[GapResult] | type[IdeaResult] = GapResult if stage == "gap" else IdeaResult
+    try:
+        return model.model_validate(result)
+    except ValidationError:
+        raise CheckpointIntegrityError("The saved result of this run is damaged.") from None

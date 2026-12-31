@@ -118,7 +118,7 @@ async def test_answers_that_match_no_question_are_refused_and_change_nothing(
     assert halves.second_answers == []
 
 
-async def test_a_row_whose_thread_is_gone_is_cleared_and_its_questions_expire(
+async def test_a_row_whose_thread_is_gone_is_cleared_and_its_answers_are_kept(
     tmp_path: Path,
 ) -> None:
     runs, store, _, shell = await make_runs(tmp_path, [make_record("q-1")])
@@ -129,7 +129,7 @@ async def test_a_row_whose_thread_is_gone_is_cleared_and_its_questions_expire(
         await runs.resume([_answer("q-1", "Yes")])
 
     record = (await _records(store))["q-1"]
-    assert (record.status, record.outcome_score) == ("expired", 0.0)
+    assert (record.status, record.answer) == ("answered", "Yes")
     assert await store.get_pending_pause() is None
 
 

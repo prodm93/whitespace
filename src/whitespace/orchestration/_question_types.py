@@ -55,7 +55,10 @@ class PauseAlreadyPending(RuntimeError):
 
 
 async def pending_view(store: SessionStore) -> PendingView | None:
-    """The waiting run's stage and each asked question as its current stored record."""
+    """The waiting run's stage and each asked question as its current stored record.
+
+    The row of a finished run has the answers that it used, and these are shown instead.
+    """
     pause = await store.get_pending_pause()
     if pause is None:
         return None
@@ -63,5 +66,7 @@ async def pending_view(store: SessionStore) -> PendingView | None:
     current = {
         r.question_id: r for r in await store.list_question_records() if r.question_id in asked
     }
-    questions = [current.get(q.question_id, q) for q in pause.questions]
+    questions = [
+        current.get(q.question_id, q) if q.status == "pending" else q for q in pause.questions
+    ]
     return PendingView(stage=pause.stage, questions=questions, editable=not pause.computed)

@@ -78,7 +78,7 @@ async def test_a_failed_row_delete_completes_without_duplicates(tmp_path: Path) 
 async def test_a_failed_computed_flag_still_locks_answers_on_the_next_retry(
     tmp_path: Path,
 ) -> None:
-    runs, store, _ = await _failed_finalisation(tmp_path, "save_pending_pause", nth=2)
+    runs, store, _ = await _failed_finalisation(tmp_path, "save_pending_pause", nth=3)
     view = await pending_view(store)
     assert view is not None and view.editable is True
 

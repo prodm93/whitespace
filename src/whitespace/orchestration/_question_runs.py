@@ -8,8 +8,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 from whitespace.orchestration._council_halves import CouncilHalves
-from whitespace.orchestration._question_answers import normalise
-from whitespace.orchestration._question_pause import PauseOutcome, QuestionPauseShell
+from whitespace.orchestration._question_answers import (
+    expire_open,
+    names_its_run,
+    normalise,
+    progress_fits_row,
+    with_answers,
+    write_answers,
+)
+from whitespace.orchestration._question_pause import PauseOutcome, Progress, QuestionPauseShell
 from whitespace.orchestration._question_types import (
     AnswersLocked,
     NoPendingPause,
@@ -18,11 +25,14 @@ from whitespace.orchestration._question_types import (
     ResumedRun,
     Stage,
 )
-from whitespace.orchestration._run_records import save_gap_result, save_idea_result
-from whitespace.schemas._question_scoring import compute_outcome_score
-from whitespace.schemas.gap import UnmetNeed
-from whitespace.schemas.idea import IdeationProposal
-from whitespace.schemas.profile import ProfessionalProfile
+from whitespace.orchestration._run_records import (
+    CouncilResult,
+    GapResult,
+    read_result,
+    save_gap_result,
+    save_idea_result,
+)
+from whitespace.retrieval_errors import CheckpointIntegrityError
 from whitespace.schemas.question import QuestionRecord, UserAnswer
 from whitespace.store.base import PendingPause, SessionStore
 
@@ -77,117 +87,123 @@ class QuestionRuns:
                         questions=[QuestionRecord.model_validate(q) for q in outcome.questions],
                         created_at=datetime.now(UTC),
                         saved_job_id=saved_job,
+                        gap_run_id=initial.get("gap_run_id"),
                     )
                 )
             else:
-                await self._save_result(stage, outcome.result or {}, saved_job)
+                await self._save_result(read_result(stage, outcome.result or {}), saved_job)
             return outcome
 
     async def resume(self, submission: list[UserAnswer]) -> ResumedRun:
-        """Continue the paused run with the user's submission and store its result."""
+        """Continue the paused run with the user's submission and store its result.
+
+        A run whose saved data cannot be used is dropped, because no answer can continue it
+        and it would keep every new run from starting.
+        """
         async with self._claim():
             pause = await self._store.get_pending_pause()
             if pause is None:
                 raise NoPendingPause("no run is waiting for answers")
             answers = normalise(pause, submission)
-            halves = self._halves[pause.stage]
-            status = (await self._shell.progress(pause.thread_id, halves)).status
-            if status == "missing":
-                await self._store.delete_pending_pause(pause.pause_id)
-                await self._expire(pause)
-                raise NoPendingPause("the paused run is gone; its questions have expired")
-            sent = [a.model_dump(mode="json") for a in answers]
-            if status == "complete":
-                if not await self._matches_saved(answers):
-                    await self._mark_computed(pause)
-                    raise AnswersLocked("the run already finished with earlier answers")
-                if not pause.computed:
-                    await self._mark_computed(pause)
-            else:
-                await self._write_answers(pause, answers)
-            outcome = await self._shell.resume(pause.thread_id, halves, sent)
-            if status != "complete":
-                await self._mark_computed(pause)
-            return await self._finalise(pause, outcome.result or {})
+            try:
+                return await self._continue(pause, answers)
+            except (CheckpointIntegrityError, NoPendingPause):
+                await self._drop(pause)
+                raise
 
-    async def _mark_computed(self, pause: PendingPause) -> None:
-        await self._store.save_pending_pause(pause.model_copy(update={"computed": True}))
+    async def _continue(self, pause: PendingPause, answers: list[UserAnswer]) -> ResumedRun:
+        progress = await self._checked_progress(pause, answers)
+        complete = progress.status == "complete"
+        if complete:
+            await self._keep_answers(pause, progress.used, computed=True)
+            if progress.used != answers:
+                raise AnswersLocked("the run already finished with earlier answers")
+        else:
+            await write_answers(self._store, answers)
+            await self._keep_answers(pause, answers, computed=False)
+        sent = [a.model_dump(mode="json") for a in answers]
+        outcome = await self._shell.resume(pause.thread_id, self._halves[pause.stage], sent)
+        if not complete:
+            await self._keep_answers(pause, answers, computed=True)
+        return await self._finalise(pause, outcome.result or {})
 
-    async def _matches_saved(self, answers: list[UserAnswer]) -> bool:
-        saved = {r.question_id: r for r in await self._store.list_question_records()}
-        return all(
-            (saved[a.question_id].status, saved[a.question_id].answer) == (a.status, a.answer)
-            for a in answers
-            if a.question_id in saved
-        )
+    async def _checked_progress(self, pause: PendingPause, answers: list[UserAnswer]) -> Progress:
+        """How far the run got, which must agree with its row. When the run cannot go on, save
+        the user's answers first, unless it is known to have finished with earlier ones."""
+        finished = pause.computed
+        try:
+            progress = await self._shell.progress(pause.thread_id, self._halves[pause.stage])
+            if progress.status == "missing":
+                raise NoPendingPause("the paused run is gone")
+            complete = progress.status == "complete"
+            lost = pause.computed and not complete
+            finished = finished or complete
+            if lost or not names_its_run(pause, progress.runs):
+                raise CheckpointIntegrityError("The saved progress of this run is damaged.")
+            if not progress_fits_row(pause, progress.asked, progress.used):
+                raise CheckpointIntegrityError("The saved questions of this run are damaged.")
+            return progress
+        except (CheckpointIntegrityError, NoPendingPause):
+            if not finished:
+                await write_answers(self._store, answers)
+            raise
+
+    async def _keep_answers(
+        self, pause: PendingPause, sent: list[UserAnswer], *, computed: bool
+    ) -> None:
+        await self._store.save_pending_pause(with_answers(pause, sent, computed=computed))
 
     async def discard_pending(self) -> bool:
-        """Drop the paused run: its row, its thread, and its questions as expired."""
+        """Drop the paused run, if there is one."""
         async with self._claim():
             pause = await self._store.get_pending_pause()
             if pause is None:
                 return False
-            await self._store.delete_pending_pause(pause.pause_id)
-            await self._expire(pause)
-            await self._shell.discard(pause.thread_id)
+            await self._drop(pause)
             return True
 
-    async def _expire(self, pause: PendingPause) -> None:
-        for question in pause.questions:
-            await self._store.update_question_record(
-                question.question_id, status="expired", outcome_score=0.0
-            )
-
-    async def _write_answers(self, pause: PendingPause, answers: list[UserAnswer]) -> None:
-        current = {r.question_id: r for r in await self._store.list_question_records()}
-        for answer in answers:
-            record = current.get(answer.question_id)
-            if record is None:
-                continue
-            updated = record.model_copy(update={"status": answer.status, "answer": answer.answer})
-            await self._store.update_question_record(
-                answer.question_id,
-                status=answer.status,
-                answer=answer.answer,
-                outcome_score=compute_outcome_score(updated),
-            )
+    async def _drop(self, pause: PendingPause) -> None:
+        """Remove the run's row, expire its open questions and remove its thread."""
+        await self._store.delete_pending_pause(pause.pause_id)
+        await expire_open(self._store, pause)
+        await self._shell.discard(pause.thread_id)
 
     async def _finalise(self, pause: PendingPause, result: dict[str, Any]) -> ResumedRun:
         """Store the result, build the full job response, and only then clear the pause."""
         original_job = pause.saved_job_id or pause.job_id
-        needs = [UnmetNeed.model_validate(n) for n in result.get("needs", [])]
-        proposals = [IdeationProposal.model_validate(p) for p in result.get("proposals", [])]
-        await self._save_result(pause.stage, result, original_job)
-        if pause.stage == "ideation":
+        saved = read_result(pause.stage, result)
+        await self._save_result(saved, original_job)
+        if isinstance(saved, GapResult):
+            resumed = ResumedRun(
+                stage=pause.stage, needs=saved.needs, proposals=[], gap_run_id=saved.run_id
+            )
+        else:
             runs = await self._store.list_idea_runs(job_id=original_job)
-            if runs:
-                proposals = [p for run in reversed(runs) for p in run.proposals]
-        gap_run_id = result["run_id"] if pause.stage == "gap" else result["gap_run_id"]
-        resumed = ResumedRun(
-            stage=pause.stage, needs=needs, proposals=proposals, gap_run_id=gap_run_id
-        )
+            proposals = [p for run in reversed(runs) for p in run.proposals] or saved.proposals
+            resumed = ResumedRun(
+                stage=pause.stage, needs=[], proposals=proposals, gap_run_id=saved.gap_run_id
+            )
         await self._store.delete_pending_pause(pause.pause_id)
         return resumed
 
-    async def _save_result(self, stage: Stage, result: dict[str, Any], job_id: str) -> None:
-        if stage == "gap":
-            profile = result.get("profile")
+    async def _save_result(self, saved: CouncilResult, job_id: str) -> None:
+        if isinstance(saved, GapResult):
             await save_gap_result(
                 self._store,
-                result["run_id"],
-                result["domain"],
-                [UnmetNeed.model_validate(n) for n in result["needs"]],
-                result["discards"],
-                keep_findings=result.get("keep_findings") is True,
-                profile=None if profile is None else ProfessionalProfile.model_validate(profile),
+                saved.run_id,
+                saved.domain,
+                saved.needs,
+                saved.discards,
+                keep_findings=saved.keep_findings,
+                profile=saved.profile,
             )
         else:
             await save_idea_result(
                 self._store,
-                result["run_id"],
-                result["gap_run_id"],
-                result["selected_need_titles"],
-                [IdeationProposal.model_validate(p) for p in result["proposals"]],
-                result["discards"],
+                saved.run_id,
+                saved.gap_run_id,
+                saved.selected_need_titles,
+                saved.proposals,
+                saved.discards,
                 job_id=job_id,
             )
