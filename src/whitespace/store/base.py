@@ -43,10 +43,12 @@ class PendingPause(BaseModel):
     job_id: str
     thread_id: str
     stage: Literal["gap", "ideation"]
-    questions: list[QuestionRecord]
+    questions: list[QuestionRecord] = Field(min_length=1)
     created_at: datetime
     computed: bool = False
     saved_job_id: str = ""
+    # The gap run that the proposals belong to; None for a gap analysis or an older row.
+    gap_run_id: str | None = None
 
 
 class SessionStore(ABC):
