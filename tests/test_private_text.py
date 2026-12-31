@@ -6,7 +6,11 @@ import time
 
 import pytest
 
+from whitespace.agents._ideation_briefs import build_briefs
 from whitespace.agents._private_text import without_private
+from whitespace.agents.council._idea_exploration import source_hints
+from whitespace.schemas.gap import UnmetNeed
+from whitespace.schemas.profile import ProfessionalProfile
 
 _CREDENTIALS = [
     "Password: my-PRIVATE",
@@ -150,6 +154,27 @@ def _kept(text: str) -> str:
     return without_private(text)
 
 
+def _need(**fields: object) -> UnmetNeed:
+    values = {"title": "", "description": "", "current_state": "", "why_unmet": "", **fields}
+    return UnmetNeed(**values)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("private", [*_CREDENTIALS, *_PATHS])
+def test_nothing_private_is_searched_for_or_given_as_a_hint(private: str) -> None:
+    text = f"Drift seen in {private} during exercise"
+    need = _need(title="Sensor lag", description=text)
+    need.provenance = [private, f"Study 7: {private}"]
+
+    (brief,) = build_briefs([need], ProfessionalProfile()).briefs
+    hints = source_hints([need])
+
+    for sent in (brief.query, hints):
+        assert "PRIVATE" not in sent and "someone" not in sent.casefold()
+    assert brief.query.startswith("Sensor lag Drift seen in")
+    if "never closed" not in private:
+        assert brief.query.endswith("during exercise")
+
+
 @pytest.mark.parametrize("token", _TOKENS)
 def test_a_token_is_known_by_its_form_alone(token: str) -> None:
     assert _kept(f"Drift seen in {token} during exercise") == "Drift seen in during exercise"
@@ -192,6 +217,14 @@ def test_a_key_that_is_cut_off_goes_with_all_that_follows() -> None:
 )
 def test_technical_text_is_kept(text: str) -> None:
     assert _kept(text) == text
+
+
+@pytest.mark.parametrize("path", ["/Users/someone/my patent ideas", "D:\\\\my patent ideas"])
+def test_a_hint_ends_where_a_local_path_starts(path: str) -> None:
+    need = _need(title="Sensor lag")
+    need.provenance = [f"Study 7, {path}", "US1234567"]
+
+    assert source_hints([need]) == '- Need 1: "Study 7,"; "US1234567"'
 
 
 @pytest.mark.parametrize(
