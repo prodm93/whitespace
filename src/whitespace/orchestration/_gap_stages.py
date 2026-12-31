@@ -17,14 +17,13 @@ from whitespace.orchestration._gap_council_state import (
     dump_mid_state,
     load_mid_state,
 )
-from whitespace.orchestration._gap_dedup_slice import scan_slice
 from whitespace.orchestration._gap_history import assemble_gap_memory, history_texts, read_history
+from whitespace.orchestration._gap_stage_dedup import dedup_gap_stage
 from whitespace.orchestration._gap_stage_finish import finish_gap_stage
-from whitespace.orchestration._research_stage import RunMemory, format_findings
+from whitespace.orchestration._research_stage import RunMemory
 from whitespace.orchestration.gap_council_graph import GapCouncilGraph
 from whitespace.schemas.ontology import OntologyDefinition
 from whitespace.schemas.profile import ProfessionalProfile
-from whitespace.schemas.research import RawFinding
 from whitespace.store.base import SessionStore
 from whitespace.tools._dedup_slices import Clock, embed_slice
 from whitespace.tools._vector_cache import VectorCache
@@ -126,35 +125,17 @@ class GapStages:
         """One slice of the duplicate filter (``scan_slice``); the last one stores the new
         findings. With ``semantic=False`` (the findings' embedding failed) only exact
         duplicates are dropped."""
-        mid = load_mid_state({k: v for k, v in state.items() if k != "new_findings"})
-        new = [RawFinding.model_validate(f) for f in state["new_findings"]]
-        pool = mid["run_memory"].prior_findings + new
-        unique, texts = dedup_texts(pool)
-        if len(pool) >= 2 and semantic:
-            kept, end = await scan_slice(
-                self._dedup, texts, progress, cache, seconds=seconds, clock=self._clock
-            )
-        else:
-            kept, end = list(range(len(unique))), len(unique)
-        if end < len(unique):
-            return {"progress": {"kept": kept, "next": end}, "done": False, "state": None}
-        findings = [unique[index] for index in kept] if len(pool) >= 2 else pool
-        logger.info("GapStages: %d findings -> %d after dedup", len(pool), len(findings))
-        await self._research.store_new(
-            mid["run_id"], findings, new, keep_findings=mid["keep_findings"]
+        return await dedup_gap_stage(
+            self._research,
+            self._dedup,
+            state,
+            progress,
+            cache,
+            seconds=seconds,
+            semantic=semantic,
+            clock=self._clock,
+            group_size=self._group_size,
         )
-        done = dump_mid_state(
-            {**mid, "findings": findings, "findings_text": format_findings(findings)}
-        )
-        working = {k: v for k, v in done.items() if k not in ("embed_texts",)}
-        items = len(mid["doc_paths"]) + len(findings)
-        return {
-            "progress": {"kept": kept, "next": end},
-            "done": True,
-            "state": {**working, "items": items},
-            "items": items,
-            "group": max(1, self._group_size),
-        }
 
     async def ontology(self, state: dict[str, Any]) -> dict[str, Any]:
         mid = load_mid_state(state)
